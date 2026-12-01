@@ -19,7 +19,7 @@ from google.genai import types
 from pydantic import BaseModel
 
 from .config import LearningSummarySettings, get_learning_summary_settings
-from .prompt_builder import SYSTEM_PROMPT, build_user_prompt
+from .prompt_builder import build_prompts
 from .schemas import LearningSummaryRequest, LLMOutputSchema
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,7 @@ def _parse_thinking_level(raw_level: str | None) -> types.ThinkingLevel | None:
 
 def _build_gemini_config(
     settings: LearningSummarySettings,
+    system_prompt: str,
 ) -> types.GenerateContentConfig:
     thinking_level = _parse_thinking_level(settings.thinking_level)
     thinking_config = (
@@ -85,7 +86,7 @@ def _build_gemini_config(
         else None
     )
     return types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
+        system_instruction=system_prompt,
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         response_mime_type="application/json",
@@ -183,8 +184,10 @@ async def summarize_with_llm(
     if not cfg.is_configured:
         raise LLMNotConfiguredError("GEMINI_API_KEY belum dikonfigurasi")
 
-    user_prompt = build_user_prompt(payload, allowed_subjects=allowed_subjects)
-    gen_config = _build_gemini_config(cfg)
+    system_prompt, user_prompt = build_prompts(
+        payload, allowed_subjects=allowed_subjects
+    )
+    gen_config = _build_gemini_config(cfg, system_prompt=system_prompt)
 
     client = genai.Client(api_key=cfg.gemini_api_key)
     try:

@@ -25,7 +25,7 @@ from app.learning_summary.llm_client import (
     LLMTimeoutError,
     summarize_with_llm,
 )
-from app.learning_summary.prompt_builder import build_user_prompt
+from app.learning_summary.prompt_builder import build_prompts, build_user_prompt
 from app.learning_summary.schemas import LearningSummaryRequest, LearningSummaryResponse
 from app.main import app
 
@@ -89,8 +89,9 @@ def test_session_summary_happy_path(monkeypatch):
             {
                 "overall_status": "good",
                 "summary": (
-                    "Pada pertemuan awal Oktober, Ananda sudah lancar mengerjakan penjumlahan "
-                    "bilangan dua digit. Pengurangan dengan teknik meminjam masih perlu latihan rutin."
+                    "Latihan berikutnya dapat memprioritaskan soal pengurangan bersusun "
+                    "dengan teknik meminjam secara bertahap. Soal penjumlahan dua digit "
+                    "tetap disisipkan sebagai variasi agar kelancaran berhitung terjaga."
                 ),
                 "strengths": [
                     "Lancar mengerjakan penjumlahan bersusun dua digit secara mandiri"
@@ -136,7 +137,7 @@ def test_monthly_summary_multi_subject_dedup_and_canonical_casing(monkeypatch):
         return_value=(
             {
                 "overall_status": "very_good",
-                "summary": "Sepanjang Oktober 2026, Ananda menunjukkan perkembangan yang sangat baik di empat mata pelajaran.",
+                "summary": "Perkembangan sepanjang Oktober 2026 menunjukkan tren meningkat di empat mata pelajaran.",
                 "strengths": [
                     "Antusias berdiskusi pada materi IPA",
                     "Mandiri menyelesaikan soal cerita pecahan",
@@ -216,7 +217,7 @@ def test_legacy_null_and_blank_learning_notes_accepted(monkeypatch):
         return_value=(
             {
                 "overall_status": "good",
-                "summary": "Ananda mengikuti pembelajaran Bahasa Inggris mengenai simple past tense dan kosakata sehari-hari.",
+                "summary": "Latihan berikutnya dapat difokuskan pada pengulangan bertahap simple past tense dan kosakata kegiatan sehari-hari sesuai jenjang 3 SD.",
                 "strengths": [],
                 "areas_to_improve": [],
                 "subjects_covered": [
@@ -282,7 +283,7 @@ def test_zero_pii_extra_fields_and_blank_material_rejected():
 
 
 def test_postprocessor_guardrail_sanitizes_messy_llm_output(monkeypatch):
-    long_summary = "Perkembangan Ananda sangat baik. " * 60  # > 1500 karakter
+    long_summary = "Perkembangan belajar sangat baik. " * 60  # > 1500 karakter
     long_bullet = "Poin kelebihan yang sangat panjang " * 12  # > 240 karakter
     mock_llm = AsyncMock(
         return_value=(
@@ -405,10 +406,12 @@ def test_error_timeout_and_not_configured_handling(monkeypatch):
 
 def test_automatic_fallback_model_on_503(monkeypatch):
     called_models: list[str] = []
+    captured_system_instructions: list[str] = []
 
     class FakeAsyncModels:
         async def generate_content(self, *, model, contents, config):
             called_models.append(model)
+            captured_system_instructions.append(str(config.system_instruction))
             if model == "gemini-3.5-flash-lite":
                 raise genai_errors.ServerError(
                     503,
@@ -423,7 +426,7 @@ def test_automatic_fallback_model_on_503(monkeypatch):
             return SimpleNamespace(
                 parsed={
                     "overall_status": "good",
-                    "summary": "Ringkasan berhasil melalui model fallback.",
+                    "summary": "Latihan berikutnya difokuskan pada pengurangan teknik meminjam.",
                     "strengths": ["Lancar berhitung"],
                     "areas_to_improve": [],
                     "subjects_covered": [
@@ -470,3 +473,50 @@ def test_automatic_fallback_model_on_503(monkeypatch):
         "gemini-3.5-flash-lite",
         "gemini-3.6-flash",
     ]
+    assert captured_system_instructions
+    assert "Fokus latihan berikutnya" in captured_system_instructions[0]
+
+
+def test_build_prompts_session_focuses_on_next_practice():
+    req = LearningSummaryRequest.model_validate(SESSION_PAYLOAD)
+    system_prompt, user_prompt = build_prompts(req)
+
+    assert "Fokus latihan berikutnya" in system_prompt
+    assert "JANGAN mengulang atau memparafrase isi `learning_notes`" in system_prompt
+    assert 'ATURAN KHUSUS SCOPE "monthly"' not in system_prompt
+    assert "Fokus latihan berikutnya" in user_prompt
+    assert 'DILARANG memakai kata "Ananda"' in system_prompt
+
+
+def test_build_prompts_monthly_keeps_monthly_overview():
+    req = LearningSummaryRequest.model_validate(MONTHLY_PAYLOAD)
+    system_prompt, user_prompt = build_prompts(req)
+
+    assert 'ATURAN KHUSUS SCOPE "monthly"' in system_prompt
+    assert "Fokus latihan berikutnya" not in system_prompt
+    assert "RINGKASAN BULANAN" in user_prompt
+    assert "Fokus latihan berikutnya" not in user_prompt
+
+
+def test_build_prompts_session_handles_null_notes():
+    null_session_payload = {
+        "scope": "session",
+        "period": "2026-10",
+        "student_grade": "2 SD",
+        "sessions": [
+            {
+                "lesson_date": "2026-10-12",
+                "subjects": ["Matematika"],
+                "duration_minutes": 60,
+                "learning_material": "Perkalian dasar 1-5",
+                "learning_notes": None,
+            }
+        ],
+    }
+    req = LearningSummaryRequest.model_validate(null_session_payload)
+    system_prompt, user_prompt = build_prompts(req)
+
+    assert "Fokus latihan berikutnya" in system_prompt
+    assert "`learning_notes` bernilai `null`" in system_prompt
+    assert '"learning_notes": null' in user_prompt
+    assert "Perkalian dasar 1-5" in user_prompt
