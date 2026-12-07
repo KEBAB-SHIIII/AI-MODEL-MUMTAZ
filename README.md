@@ -1,49 +1,78 @@
 # Mumtaz Bimbel — AI Service (FastAPI)
 
-Layanan **AI REST API** berbasis **FastAPI** untuk aplikasi **Mumtaz Bimbel Dashboard**. Service ini menjalankan **2 modul AI yang sepenuhnya terisolasi** dalam satu container/port (`8000`):
+Layanan **AI REST API stateless** berbasis **FastAPI** untuk proyek Capstone **Mumtaz Bimbel Dashboard** (aplikasi manajemen operasional bimbingan belajar & portal orang tua). Service ini mengemas **2 modul AI yang sepenuhnya terisolasi** dalam satu container/port (`8000`):
 
-1. **Deteksi Anomali Absensi Tutor (`POST /v1/anomaly/analyze`)** — Model **Machine Learning lokal (LightGBM + Guardrail Deterministik)** untuk menjaga akurasi _payroll_ tutor dan _billing_ orang tua.
-2. **Ringkasan Belajar Orang Tua (`POST /v1/learning-summary/summarize`)** — **Generative AI (Google Gemini Structured Output + Post-Processor Deterministik)** untuk merangkum perkembangan belajar anak per sesi maupun bulanan dalam Bahasa Indonesia.
+1. **Deteksi Anomali Absensi Tutor (`POST /v1/anomaly/analyze`)** — **Supervised Machine Learning lokal (`LightGBM` + Guardrail Deterministik)** untuk memvalidasi sesi absensi secara _real-time_ demi menjaga akurasi _payroll_ tutor dan _billing_ orang tua.
+2. **Ringkasan Belajar Orang Tua (`POST /v1/learning-summary/summarize`)** — **Generative AI (`Google Gemini` Structured Output + Post-Processor Deterministik)** untuk menyusun **Fokus latihan berikutnya** per sesi (`scope: "session"`) dan **Ringkasan perkembangan bulanan** (`scope: "monthly"`) dalam Bahasa Indonesia yang natural dan ramah orang tua.
 
-> **Isolasi Kegagalan:** Modul Anomaly berjalan 100% lokal tanpa API key eksternal. Jika `GEMINI_API_KEY` belum dikonfigurasi, server dan `/v1/anomaly/analyze` tetap berjalan normal sementara `/v1/learning-summary/summarize` mengembalikan `HTTP 503`.
+> **Isolasi Kegagalan & Privasi:**
+>
+> - Modul Anomaly berjalan **100% lokal** tanpa koneksi eksternal dan tidak pernah menerima teks materi/catatan les. Jika `GEMINI_API_KEY` belum diset, `/health` dan `/v1/anomaly/analyze` tetap berjalan normal, sedangkan `/v1/learning-summary/summarize` mengembalikan `HTTP 503`.
+> - Modul Learning Summary menerapkan kebijakan **Zero-PII** (`extra="forbid"`): nama murid, nama tutor, nama sekolah, UUID internal, dan catatan admin ditolak sejak validasi skema (`HTTP 422`).
 
 ---
 
-## 1. Daftar Endpoint
+## 1. Arsitektur & Daftar Endpoint
 
-| Method & Path                         | Fungsi                                         | Engine / Model            | Catatan                                                                                |
-| ------------------------------------- | ---------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /`                               | Info dasar service & daftar endpoint           | FastAPI                   | Non-autentikasi, metadata layanan                                                      |
-| `GET /health`                         | Health check kesiapan ML & konfigurasi GenAI   | Lokal (tanpa call LLM)    | Mengembalikan `status`, `model_loaded`, `feature_count`, `learning_summary_configured` |
-| `GET /docs`                           | Dokumentasi interaktif Swagger UI              | FastAPI OpenAPI           | Untuk pengujian manual payload                                                         |
-| `POST /v1/anomaly/analyze`            | Validasi anomali sesi absensi tutor            | LightGBM + Guardrail      | Hanya menerima 8 field publik (tanpa materi/catatan)                                   |
-| `POST /v1/learning-summary/summarize` | Ringkasan belajar anak (`session` / `monthly`) | Google Gemini + Guardrail | Stateless, zero-PII (`extra="forbid"`), strict JSON contract                           |
+```text
+mumtaz-bimbel-dashboard (Node.js / Express + PostgreSQL)
+  │
+  ├──► POST /v1/anomaly/analyze
+  │      └─ Pydantic Schema → 19 Numeric Features → LightGBM (.pkl) → Business Guardrail → JSON Findings
+  │
+  └──► POST /v1/learning-summary/summarize
+         └─ Strict Zero-PII Schema → Scope-Aware Prompt → Gemini Structured Output (+ Retry/Fallback) → Post-Processor Guardrail → Strict JSON
+```
+
+| Method & Path                         | Fungsi                                                            | Engine / Model            | Status Kode Utama                 |
+| ------------------------------------- | ----------------------------------------------------------------- | ------------------------- | --------------------------------- |
+| `GET /`                               | Metadata layanan & daftar endpoint                                | FastAPI                   | `200`                             |
+| `GET /health`                         | Cek kesiapan model ML di RAM & status konfigurasi GenAI           | Lokal (tanpa call LLM)    | `200`                             |
+| `GET /docs`                           | Dokumentasi interaktif Swagger UI                                 | FastAPI OpenAPI           | `200`                             |
+| `POST /v1/anomaly/analyze`            | Klasifikasi anomali absensi (`valid`/`needs_revision`/`rejected`) | LightGBM + Guardrail      | `200`, `422`, `503`               |
+| `POST /v1/learning-summary/summarize` | Fokus latihan sesi (`session`) & ringkasan bulanan (`monthly`)    | Google Gemini + Guardrail | `200`, `422`, `502`, `503`, `504` |
 
 ---
 
 ## 2. Modul 1 — Deteksi Anomali Absensi (`POST /v1/anomaly/analyze`)
 
-### Model & Performa (`artifacts/anomaly_model.pkl`)
+### 2.1 Dataset & Strategi Pelatihan
 
-- **Algoritma:** `LightGBM` (`~1,1 MB`, inferensi milidetik, dimuat sekali saat _lifespan startup_).
-- **Dataset Latih:** `7.557` baris (`5.289` train / `1.134` val / `1.134` test) dengan distribusi `60% valid`, `20% needs_revision`, `20% rejected` (referensi di `dataset/`).
-- **Evaluasi:** `Val Accuracy 99,91%`, `Val Macro F1 99,90%`, `Test Accuracy 100%`, `Test Macro F1 100%`.
-- **Pipeline 5 Tahap:**
-  1. `app/schemas.py` — Validasi `target` (8 field publik), `comparisons` (maks. 500 sesi riwayat `±30` hari), dan `config` ambang batas dinamis dari backend.
-  2. `app/feature_extractor.py` — Ekstraksi **19 fitur numerik** (durasi, jam mulai, duplikat persis/samar, overlap tutor/murid/diri sendiri, statistik 30 hari).
-  3. `artifacts/anomaly_model.pkl` — Prediksi kelas awal LightGBM.
-  4. `app/guardrail.py` — Guardrail deterministik untuk akurasi 100% di titik batas (menutup celah diskretisasi seperti durasi `181` menit) & mematuhi threshold dinamis tanpa perlu _retrain_.
-  5. `app/response_builder.py` — Menyusun `validity`, `validity_reason`, dan `findings` berbahasa Indonesia.
+Seluruh proses ekstraksi fitur, pelatihan, dan evaluasi terdokumentasi di [`dataset/feature_extraction.ipynb`](dataset/feature_extraction.ipynb) dengan artefak tersimpan di [`artifacts/anomaly_model.pkl`](artifacts/anomaly_model.pkl) (`1,1 MB`) dan [`artifacts/feature_metadata.json`](artifacts/feature_metadata.json).
 
-### Klasifikasi Status (`rejected` > `needs_revision` > `valid`)
+- **Sumber Dataset:** [`dataset/sessions_with_synthetic.csv`](dataset/sessions_with_synthetic.csv) — **7.557 baris** (gabungan data absensi riil + skenario anomali sintetis: batas valid, duplikat persis, duplikat samar, durasi terlalu pendek/panjang, jam mulai terlalu pagi/malam, dan bentrok jadwal).
+- **Stratified Split (`70% / 15% / 15%`):** `5.289` Train / `1.134` Validation / `1.134` Test.
+- **Distribusi Kelas:** `valid` `4.534` (`60,0%`), `needs_revision` `1.511` (`20,0%`), `rejected` `1.512` (`20,0%`).
+
+### 2.2 Perbandingan 3 Kandidat Model & Pemilihan Model
+
+| Model         | Waktu Latih     | Val Accuracy | Val Macro F1 | Test Accuracy | Test Macro F1 | Keputusan                             |
+| ------------- | --------------- | ------------ | ------------ | ------------- | ------------- | ------------------------------------- |
+| Random Forest | `0,459 dtk`     | `99,91%`     | `99,90%`     | `99,91%`      | `99,90%`      | Baseline                              |
+| XGBoost       | `0,793 dtk`     | `99,91%`     | `99,90%`     | `100,00%`     | `100,00%`     | Latih lebih lambat                    |
+| **LightGBM**  | **`0,383 dtk`** | **`99,91%`** | **`99,90%`** | **`100,00%`** | **`100,00%`** | **Dipilih (tercepat & 0 error test)** |
+
+Pada Test Set (`1.134` baris), LightGBM mencapai **precision `1,0000`**, **recall `1,0000`**, dan **F1 `1,0000`** untuk ketiga kelas (`0` kesalahan prediksi).
+
+### 2.3 Pipeline 5 Tahap & 19 Fitur Numerik
+
+1. **Validasi Input (`app/schemas.py`):** Menerima `target` (8 field publik), `comparisons` (maks. 500 sesi riwayat `±30` hari milik tutor/murid terkait yang dikirim lebih awal), dan `config` ambang batas dinamis dari backend.
+2. **Feature Engineering (`app/feature_extractor.py`):** Mengubah JSON mentah menjadi tepat **19 fitur numerik**:
+   - **Durasi & Jam Mulai (6):** `duration_minutes`, `duration_over_limit`, `duration_under_limit`, `start_minute`, `start_over_limit`, `start_under_limit`.
+   - **Duplikasi & Kepadatan Harian (5):** `subject_count`, `comparisons_count`, `exact_dup_count`, `fuzzy_dup_count`, `same_tutor_student_date_count`.
+   - **Deteksi Bentrok Jadwal / Overlap (5):** `same_student_date_diff_tutor_count`, `time_overlap_count`, `tutor_overlap_diff_student_count`, `student_overlap_diff_tutor_count`, `self_overlap_count`.
+   - **Konteks Historis 30 Hari (3):** `tutor_sessions_30d`, `student_sessions_30d`, `duration_diff_from_tutor_mean_30d`.
+3. **Inferensi ML (`artifacts/anomaly_model.pkl`):** Model LightGBM dimuat sekali saat FastAPI _lifespan startup_ untuk inferensi milidetik.
+4. **Hybrid Guardrail Deterministik (`app/guardrail.py`):** Menutup _boundary discretization gap_ pada pohon keputusan (mis. durasi `181` menit yang tidak muncul pada sampel latih), mendukung perubahan threshold `.env` Backend tanpa perlu _retrain_ `.pkl`, dan menjamin tidak ada _false positive_ tepat di titik batas (`30` / `180` menit, `07:00` / `21:00`).
+5. **Response Builder (`app/response_builder.py`):** Menyusun `validity`, `validity_reason`, dan daftar `findings` berbahasa Indonesia dengan `finding_type`: `suspected_duplicate`, `duration_outlier`, `late_start`, `unusual_pattern`.
+
+### 2.4 Aturan Klasifikasi (`rejected` > `needs_revision` > `valid`)
 
 | Status               | Dampak di Aplikasi                          | Kriteria Default                                                                                                                    |
 | -------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | **`valid`**          | Langsung disetujui (masuk gaji & tagihan)   | Durasi `30–180` menit, mulai `07:00–21:00` WIB, tidak duplikat, tidak bentrok jadwal                                                |
 | **`needs_revision`** | Ditahan dari rekap; tutor dapat merevisi    | Durasi `< 30` / `> 180` mnt, mulai `< 07:00` / `> 21:00`, duplikat samar (beda jam), atau bentrok jadwal (tutor/murid/diri sendiri) |
 | **`rejected`**       | Ditahan dari rekap; tidak bisa diedit tutor | Duplikat 100% persis (6 atribut identik: `tutor_id`, `student_id`, `subject_ids`, `lesson_date`, `start_time`, `duration_minutes`)  |
-
-Kategori `finding_type`: `suspected_duplicate`, `duration_outlier`, `late_start`, `unusual_pattern`.
 
 <details>
 <summary><strong>Contoh Request & Response <code>POST /v1/anomaly/analyze</code></strong></summary>
@@ -99,44 +128,50 @@ Kategori `finding_type`: `suspected_duplicate`, `duration_outlier`, `late_start`
 
 ## 3. Modul 2 — Ringkasan Belajar Orang Tua (`POST /v1/learning-summary/summarize`)
 
-### Model & Mekanisme Eksekusi (`app/learning_summary/`)
+### 3.1 Arsitektur Model & Resiliensi (`app/learning_summary/`)
 
-- **Provider & SDK:** Google Gemini API via `google-genai` (async `client.aio`) dengan **Structured Output** (`response_mime_type="application/json"`, `response_schema=LLMOutputSchema`).
-- **Model Utama:** `gemini-3.5-flash-lite` dengan `thinking_level=MINIMAL` (latensi target ~1,5–5 detik) dan `temperature=0.25`.
-- **Resiliensi & Fallback Otomatis:** Retry terbatas untuk error `5xx` transien (`503 UNAVAILABLE` high demand), lalu otomatis berpindah ke `LEARNING_SUMMARY_FALLBACK_MODELS` (`gemini-3.6-flash` → `gemini-3.5-flash`) dalam satu total budget timeout `24 detik` (lebih kecil dari timeout `30 detik` Backend Dashboard).
-- **Stateless:** Tidak menyimpan cache atau koneksi database; caching persisten + SHA-256 `source_fingerprint` dikelola di PostgreSQL Backend Dashboard.
+- **Provider & Structured Output:** Google Gemini API via `google-genai` (async `client.aio`) dengan `response_mime_type="application/json"` dan `response_schema=LLMOutputSchema` agar respons selalu terstruktur.
+- **Model Utama:** `gemini-3.5-flash-lite` dengan `thinking_level=MINIMAL` (latensi target ~1,5–5 detik) dan `temperature=0.25` (rendah untuk menekan halusinasi).
+- **Retry & Fallback Otomatis (`llm_client.py`):** Retry singkat untuk error `5xx` transien (`503 UNAVAILABLE`), lalu otomatis beralih ke `LEARNING_SUMMARY_FALLBACK_MODELS` (`gemini-3.6-flash` → `gemini-3.5-flash`) dalam satu budget timeout total `24 detik` (lebih kecil dari timeout `30 detik` Backend Dashboard).
+- **Stateless:** Tidak menyimpan cache atau koneksi database; caching persisten + invalidasi SHA-256 `source_fingerprint` dikelola di PostgreSQL Backend Dashboard.
 
-### Aturan Kontrak & Guardrail (100% Cocok dengan `@mumtaz/contracts`)
+### 3.2 Pemisahan Peran Prompt Berdasarkan `scope` (`prompt_builder.py`)
 
-- **Zero-PII & Strict Input (`extra="forbid"`):** Menolak field PII (`student_name`, `tutor_name`, `school_name`, UUID, `admin_note`) dengan `HTTP 422`.
-- **2 Cakupan (`scope`):**
-  - `session`: wajib tepat **1 sesi**.
-  - `monthly`: **1–100 sesi** `approved` dalam satu bulan (`YYYY-MM`).
-- **Multi-subject & Data Legacy:** Mendukung `1–5` mapel per sesi dan `learning_notes: null` (string kosong dinormalisasi jadi `null`).
-- **Prompt Safety (`prompt_builder.py`):** Bahasa Indonesia ramah orang tua (sebutan `"Ananda"`), membungkus data sesi dalam `<sessions_data>` untuk mencegah _prompt injection_.
+Satu endpoint menangani 2 cakupan dengan system prompt terpisah (`build_prompts`) tanpa mengubah kontrak JSON:
+
+| Cakupan (`scope`) | Jumlah Sesi  | Peran Field `summary`                                                                                                                                                                                   |
+| ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`session`**     | Tepat `1`    | **Fokus latihan berikutnya** (2–3 kalimat, ~180–400 karakter): arahan prioritas latihan & kelanjutan materi sesuai jenjang — **tidak** mengulang blok `Catatan tutor` asli yang sudah tampil di UI.     |
+| **`monthly`**     | `1–100` sesi | **Ringkasan perkembangan bulanan** (2–4 kalimat): topik utama, arah tren (`meningkat`/`stabil`/`menurun`, atau jujur menyatakan data belum cukup jika `< 3` sesi), fokus dominan, dan kendala berulang. |
+
+### 3.3 Keamanan, Privasi & Guardrail Output (`schemas.py`, `prompt_builder.py`, `postprocessor.py`)
+
+- **Zero-PII & Strict Contract (`extra="forbid"`):** Menolak field PII (`student_name`, `tutor_name`, `school_name`, UUID, `admin_note`) dengan `HTTP 422`. Prompt juga melarang penyalinan nama murid bila terselip di dalam catatan bebas tutor.
+- **Gaya Bahasa Natural Lintas Jenjang (PAUD–SMA):** Menggunakan Bahasa Indonesia ringkas, langsung ke inti, bebas frasa kaku khas AI, tanpa panggilan `"Ananda"` / `"anak"` / `"putra/putri"`, serta mampu menormalisasi singkatan & typo catatan tutor (`mtr`, `blm`, `kdl`, `fks`, dll.).
+- **Prompt Injection Defense & Legacy Data:** Data sesi dibungkus blok `<sessions_data>` sebagai data murni. Mendukung multi-mapel (`1–5` mapel per sesi) dan `learning_notes: null` (string kosong otomatis dinormalisasi menjadi `null`).
 - **Post-Processor Deterministik (`postprocessor.py`):**
-  - Whitelist tepat 6 field output (`overall_status`, `summary`, `strengths`, `areas_to_improve`, `subjects_covered`, `model`) — key liar seperti `parent_tips` dibuang otomatis.
-  - Truncate aman (`summary <= 1000`, bullet `<= 240`, `subject_name <= 80`), batas item (`strengths/areas_to_improve <= 5`, `subjects_covered <= 15`), dedup case-insensitive.
-  - Kanonisasi ejaan `subject_name` sesuai input & membuang mata pelajaran halusinasi.
-- **Mapping HTTP Error:** `422` (payload tidak valid), `502` (error upstream/output rusak), `503` (API key belum diset), `504` (timeout LLM). Tidak pernah membocorkan API key atau stack trace.
+  - Whitelist tepat 6 field sesuai `@mumtaz/contracts` (`overall_status`, `summary`, `strengths`, `areas_to_improve`, `subjects_covered`, `model`) — key ekstra seperti `parent_tips` dibuang otomatis.
+  - Truncate aman (`summary <= 1000`, bullet `<= 240`, `subject_name <= 80`), batas item (`strengths` / `areas_to_improve <= 5`, `subjects_covered <= 15`), dedup _case-insensitive_.
+  - Kanonisasi ejaan `subject_name` mengikuti daftar input dan membuang mata pelajaran halusinasi.
+- **Mapping HTTP Error Aman:** `422` (payload tidak valid), `502` (error upstream/output tidak valid), `503` (API key belum dikonfigurasi), `504` (timeout LLM) — tanpa pernah membocorkan API key atau stack trace.
 
 <details>
-<summary><strong>Contoh Request & Response <code>POST /v1/learning-summary/summarize</code></strong></summary>
+<summary><strong>Contoh Request & Response <code>POST /v1/learning-summary/summarize</code> (<code>scope: "session"</code>)</strong></summary>
 
-**Request (`scope: "session"`):**
+**Request:**
 
 ```json
 {
   "scope": "session",
-  "period": "2026-10",
-  "student_grade": "2 SD",
+  "period": "2026-11",
+  "student_grade": "TK",
   "sessions": [
     {
-      "lesson_date": "2026-10-01",
-      "subjects": ["Matematika"],
-      "duration_minutes": 90,
-      "learning_material": "Penjumlahan dan pengurangan bilangan dua digit",
-      "learning_notes": "Siswa lancar mengerjakan soal penjumlahan bersusun dua digit tanpa bantuan. Pada pengurangan dengan teknik meminjam masih perlu didampingi perlahan."
+      "lesson_date": "2026-11-28",
+      "subjects": ["Bahasa Indonesia", "Bahasa Inggris"],
+      "duration_minutes": 60,
+      "learning_material": "Materi Vocabulary dan Materi SPOK",
+      "learning_notes": "Bahasa Inggris sudah sangat baik memahami kosakata sesuai usianya, sedangkan Bahasa Indonesia masih lemah dan belum bisa membedakan susunan kalimat yang benar. Perlu diseimbangkan keduanya."
     }
   ]
 }
@@ -147,15 +182,21 @@ Kategori `finding_type`: `suspected_duplicate`, `duration_outlier`, `late_start`
 ```json
 {
   "overall_status": "good",
-  "summary": "Pada pertemuan awal Oktober 2026, Ananda sudah lancar mengerjakan penjumlahan bilangan dua digit secara mandiri. Pengurangan dengan teknik meminjam masih perlu latihan perlahan agar lebih teliti.",
+  "summary": "Pertemuan berikutnya dapat memprioritaskan latihan pengenalan struktur kalimat SPOK dalam Bahasa Indonesia secara bertahap agar kemampuan menyusun kata makin terbiasa. Kosakata Bahasa Inggris yang sudah dikuasai dengan baik dapat terus dijaga melalui variasi latihan interaktif yang seimbang.",
   "strengths": [
-    "Lancar mengerjakan penjumlahan bersusun dua digit tanpa bantuan"
+    "Pemahaman kosakata Bahasa Inggris sangat baik dan sesuai jenjang usianya"
   ],
-  "areas_to_improve": ["Ketelitian pada pengurangan dengan teknik meminjam"],
+  "areas_to_improve": [
+    "Pengenalan dan pembedaan struktur kalimat Bahasa Indonesia yang benar"
+  ],
   "subjects_covered": [
     {
-      "subject_name": "Matematika",
-      "highlight": "Penjumlahan dua digit lancar; pengurangan teknik meminjam masih perlu pendampingan."
+      "subject_name": "Bahasa Indonesia",
+      "highlight": "Materi SPOK masih memerlukan latihan bertahap untuk membiasakan struktur kalimat yang tepat."
+    },
+    {
+      "subject_name": "Bahasa Inggris",
+      "highlight": "Penguasaan kosakata (vocabulary) sangat baik sesuai jenjang usianya."
     }
   ],
   "model": "gemini-3.5-flash-lite"
@@ -168,10 +209,10 @@ Kategori `finding_type`: `suspected_duplicate`, `duration_outlier`, `late_start`
 
 ## 4. Tech Stack & Struktur Repository
 
-- **Runtime & Web:** Python 3.12, FastAPI, Uvicorn, Pydantic v2
-- **Machine Learning:** LightGBM, Scikit-learn (`1.6.1`), Pandas, NumPy, Joblib
-- **Generative AI:** `google-genai`, `python-dotenv`
-- **Testing & Deploy:** Pytest, HTTPX, Docker & Docker Compose
+- **Runtime & API:** Python `3.12`, FastAPI `0.162.2`, Uvicorn `0.54.0`, Pydantic `2.14.3`
+- **Machine Learning:** LightGBM `4.7.0`, Scikit-learn `1.6.1`, Pandas `3.1.1`, NumPy `2.5.5`, Joblib `1.6.0`
+- **Generative AI:** `google-genai` `3.6.1`, `python-dotenv` `1.2.4`
+- **Testing & Container:** Pytest `9.2.0`, HTTPX `0.28.1`, Docker & Docker Compose
 
 ```text
 AI-MODEL-MUMTAZ/
@@ -184,23 +225,23 @@ AI-MODEL-MUMTAZ/
 │   └── learning_summary/
 │       ├── config.py                # Loader .env (model, fallback, timeout, thinking_level)
 │       ├── schemas.py               # Kontrak strict Pydantic Request/Response + LLMOutputSchema
-│       ├── prompt_builder.py        # System & user prompt Bahasa Indonesia (session/monthly)
-│       ├── postprocessor.py         # Guardrail sanitasi output LLM & validasi mapel
+│       ├── prompt_builder.py        # Prompt builder terpisah (session: Fokus latihan vs monthly)
+│       ├── postprocessor.py         # Guardrail sanitasi output LLM & kanonisasi mapel
 │       ├── llm_client.py            # Client async Gemini + retry 5xx + fallback model otomatis
 │       └── router.py                # APIRouter: POST /v1/learning-summary/summarize
 ├── artifacts/
-│   ├── anomaly_model.pkl            # Model LightGBM terlatih
+│   ├── anomaly_model.pkl            # Model LightGBM terlatih (1,1 MB)
 │   └── feature_metadata.json        # Daftar 19 fitur, distribusi dataset, & metrik evaluasi
 ├── dataset/
-│   ├── feature_extraction.ipynb     # Notebook ekstraksi fitur & pelatihan model
-│   └── sessions_with_synthetic.csv  # Dataset latih sintetis (7.557 baris)
+│   ├── feature_extraction.ipynb     # Notebook ekstraksi 19 fitur, benchmark 3 model, & ekspor .pkl
+│   └── sessions_with_synthetic.csv  # Dataset latih & evaluasi (7.557 baris)
 ├── tests/
-│   ├── test_api.py                  # 8 test: /health, batas 30/180/181 mnt, duplikat, overlap, config
-│   └── test_learning_summary.py     # 8 test offline (mock LLM): kontrak, zero-PII, guardrail, fallback, error
+│   ├── test_api.py                  # 8 test Anomaly Detection (/health, batas, duplikat, overlap, config)
+│   └── test_learning_summary.py     # 11 test offline GenAI (kontrak, zero-PII, prompt scope, guardrail, fallback)
 ├── .env.example                     # Template environment variable GenAI
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
+├── Dockerfile                       # Image Python 3.12-slim + libgomp1 (LightGBM)
+├── docker-compose.yml               # Orchestration container + healthcheck bawaan
+├── requirements.txt                 # Pinned Python dependencies
 └── pytest.ini
 ```
 
@@ -208,7 +249,7 @@ AI-MODEL-MUMTAZ/
 
 ## 5. Konfigurasi Environment (`.env`)
 
-Salin `.env.example` menjadi `.env` (file `.env` diabaikan oleh `.gitignore`):
+Salin `.env.example` menjadi `.env` (file `.env` diabaikan oleh `.gitignore`). Untuk menjalankan modul Anomaly saja atau seluruh unit test offline, file `.env` bersifat **opsional**.
 
 ```env
 LLM_PROVIDER=gemini
@@ -223,18 +264,18 @@ LEARNING_SUMMARY_MAX_OUTPUT_TOKENS=1536
 
 ---
 
-## 6. Cara Menjalankan & Testing
+## 6. Cara Menjalankan & Verifikasi
 
-### Opsi A — Docker Compose
+### Opsi A — Docker Compose (Direkomendasikan)
 
 ```powershell
-# Build image & jalankan di background (port 8000; otomatis memuat .env jika ada)
+# Build image & jalankan di port 8000 (otomatis memuat .env jika ada)
 docker compose up --build -d
 
-# Cek log container
-docker compose logs -f ai-anomaly
+# Verifikasi healthcheck
+curl http://localhost:8000/health
 
-# Jalankan seluruh 16 unit test di dalam container
+# Jalankan seluruh 19 unit test di dalam container
 docker compose run --rm ai-anomaly pytest -v
 
 # Hentikan container
@@ -248,18 +289,25 @@ python -m venv venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# Jalankan server
+# Jalankan server (Swagger UI tersedia di http://localhost:8000/docs)
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
-# Jalankan seluruh 16 unit test (100% offline, tidak memakai kuota Gemini)
+# Jalankan seluruh 19 unit test (100% offline, tanpa kuota Gemini)
 pytest -v
 ```
+
+### Cakupan Pengujian Otomatis (`19/19 passed`)
+
+| Suite Test                       | Jumlah | Cakupan Verifikasi                                                                                                                                                                                                                                               |
+| -------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/test_api.py`              | `8`    | `/health`, batas durasi (`29`/`30`/`180`/`181` mnt), batas jam (`06:59`/`07:00`/`21:00`/`21:01`), duplikat persis & samar, overlap jadwal, prioritas `rejected > needs_revision`, config dinamis                                                                 |
+| `tests/test_learning_summary.py` | `11`   | Happy path `session` & `monthly`, dedup & kanonisasi mapel, `learning_notes: null`, penolakan multi-sesi pada `session`, Zero-PII `422`, sanitasi output & hapus key liar, error `502`/`503`/`504`, auto-fallback `503`, pemisahan prompt `session` vs `monthly` |
 
 ---
 
 ## 7. Integrasi dengan `mumtaz-bimbel-dashboard`
 
-Tambahkan konfigurasi berikut di `backend/.env` pada repositori Fullstack (ganti `localhost` ke `host.docker.internal` jika Backend berjalan di dalam Docker):
+Tambahkan konfigurasi berikut di `backend/.env` pada repositori Fullstack (ganti `localhost` ke `host.docker.internal` bila Backend berjalan di dalam Docker):
 
 ```env
 # 1. Anomaly Detection (LightGBM)
