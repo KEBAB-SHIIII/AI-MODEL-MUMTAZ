@@ -7,8 +7,14 @@ __pycache__/
 *$py.class
 .pytest_cache/
 
-# Git & IDE
+# Environment secrets (jangan pernah masuk ke Docker image)
+.env
+.env.*
+!.env.example
+
+# Git, GitHub workflows & IDE
 .git/
+.github/
 .gitignore
 .vscode/
 .idea/
