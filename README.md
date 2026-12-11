@@ -7,7 +7,9 @@ Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendan
 1. [Permasalahan yang Diselesaikan Model AI](#1-permasalahan-yang-diselesaikan-model-ai)
 2. [Sumber Data, Dataset, API, dan Library](#2-sumber-data-dataset-api-dan-library)
 3. [Perbandingan Model dan Alasan Pemilihan Model Terbaik](#3-perbandingan-model-dan-alasan-pemilihan-model-terbaik)
-4. [Struktur Direktori & Lokasi Bukti](#4-struktur-direktori--lokasi-bukti)
+4. [Pemeriksaan & Penanganan Keseimbangan Kelas Data](#4-pemeriksaan--penanganan-keseimbangan-kelas-data)
+5. [Pengujian Model pada Data Uji Terpisah (Holdout Test Set)](#5-pengujian-model-pada-data-uji-terpisah-holdout-test-set)
+6. [Struktur Direktori & Lokasi Bukti](#6-struktur-direktori--lokasi-bukti)
 
 ---
 
@@ -90,7 +92,51 @@ Detail proses pelatihan, _Classification Report_, _Confusion Matrix 3×3_, dan _
 
 ---
 
-## 4. Struktur Direktori & Lokasi Bukti
+## 4. Pemeriksaan & Penanganan Keseimbangan Kelas Data
+
+### 4.1 Hasil Pemeriksaan Awal (Data Riil UMKM)
+
+Data absensi primer dari UMKM (`4.760` baris) menunjukkan **ketidakseimbangan kelas ekstrem** (_class imbalance_), di mana kelas anomali `rejected` berada di bawah `1%`:
+
+| No  | Kelas (`validity`) | Data Riil Awal (`4.760` baris) | Persentase Awal | Setelah Penanganan (`7.557` baris) | Persentase Akhir |
+| :-: | :----------------- | :----------------------------: | :-------------: | :--------------------------------: | :--------------: |
+|  1  | `valid`            |            `4.434`             |    `93,15%`     |              `4.534`               |     `60,00%`     |
+|  2  | `needs_revision`   |             `287`              |     `6,03%`     |              `1.511`               |     `20,00%`     |
+|  3  | `rejected`         |              `39`              |     `0,82%`     |              `1.512`               |     `20,00%`     |
+
+### 4.2 Penanganan Ketidakseimbangan Kelas
+
+1. **Injeksi Skenario Anomali Sintetis (`2.797` baris):** Bersama tim Data Science, dataset diperkaya dengan skenario anomali terarah (duplikat persis, duplikat samar, durasi pendek/panjang, jam mulai pagi/malam, bentrok jadwal tutor/murid/sendiri, batas valid, serta skenario kombinasi prioritas) hingga mencapai rasio proporsional **`60% valid : 20% needs_revision : 20% rejected`**.
+2. **Stratified Splitting (`stratify=y`):** Pembagian data `70% Train / 15% Validation / 15% Test` dilakukan secara terstratifikasi agar rasio `60% : 20% : 20%` tetap terjaga identik di setiap subset data.
+
+Bukti distribusi per skenario dan hasil stratifikasi tersedia di [`dataset/MumtazModel.ipynb`](dataset/MumtazModel.ipynb) (Tahap 1.3–1.5 & 2.1).
+
+---
+
+## 5. Pengujian Model pada Data Uji Terpisah (Holdout Test Set)
+
+Pengujian akhir dilakukan pada **Test Set terpisah sebanyak `1.134` baris (`15%`)** yang tidak pernah digunakan pada proses pelatihan maupun validasi. Metrik utama yang digunakan adalah **Macro F1-Score**, **Precision**, dan **Recall** per kelas agar performa pada kelas anomali (`needs_revision` dan `rejected`) terukur setara dengan kelas `valid`.
+
+### 5.1 Hasil Classification Report Model Terpilih (**LightGBM** — Test Set `n = 1.134`)
+
+| No  | Kelas (`validity`)       |  Precision   |    Recall    |   F1-Score   | Jumlah Data Uji (`support`) |
+| :-: | :----------------------- | :----------: | :----------: | :----------: | :-------------------------: |
+|  1  | `valid`                  |   `1,0000`   |   `1,0000`   |   `1,0000`   |            `680`            |
+|  2  | `needs_revision`         |   `1,0000`   |   `1,0000`   |   `1,0000`   |            `227`            |
+|  3  | `rejected`               |   `1,0000`   |   `1,0000`   |   `1,0000`   |            `227`            |
+|  —  | **Accuracy / Macro Avg** | **`1,0000`** | **`1,0000`** | **`1,0000`** |  **`1.134` (0 kesalahan)**  |
+
+### 5.2 Ringkasan Evaluasi
+
+1. **Recall Kelas Anomali 100%:** Seluruh `227` kasus `needs_revision` dan `227` kasus `rejected` pada data uji terdeteksi tepat tanpa ada yang lolos sebagai `valid`.
+2. **Pembanding di Test Set yang Sama:** XGBoost mencapai Macro F1 `1,0000` (0 error), sedangkan Random Forest mencapai Macro F1 `0,9990` (1 kasus `needs_revision` salah terprediksi sebagai `valid`).
+3. **Catatan Keterbatasan:** Sebagian sampel anomali (`37%` dari total dataset) berasal dari skenario sintetis berbasis aturan bisnis. Oleh karena itu, model dilengkapi [`app/guardrail.py`](app/guardrail.py) agar tetap akurat pada kasus tepi di produksi.
+
+Bukti lengkap _Classification Report_ dan heatmap _Confusion Matrix 3×3_ tersedia di [`dataset/MumtazModel.ipynb`](dataset/MumtazModel.ipynb) (Tahap 2.3) dan [`artifacts/feature_metadata.json`](artifacts/feature_metadata.json).
+
+---
+
+## 6. Struktur Direktori & Lokasi Bukti
 
 ```text
 AI-MODEL-MUMTAZ/
