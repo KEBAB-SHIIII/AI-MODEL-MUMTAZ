@@ -19,7 +19,12 @@ from typing import Any
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
+from .assistant.config import get_assistant_settings, get_cors_allow_origins
+from .assistant.intent_router import IntentClassifier
+from .assistant.retriever import FaissRetriever
+from .assistant.router import router as assistant_router
 from .feature_extractor import FEATURE_NAMES, extract_features_and_meta
 from .guardrail import apply_business_guardrail
 from .learning_summary.config import get_learning_summary_settings
@@ -56,21 +61,43 @@ async def lifespan(_app: FastAPI):
     if METADATA_PATH.exists():
         ml_state["metadata"] = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
 
+    try:
+        _app.state.rag_retriever = FaissRetriever.load()
+    except RuntimeError:
+        _app.state.rag_retriever = None
+
+    try:
+        _app.state.intent_classifier = IntentClassifier.load()
+    except RuntimeError:
+        _app.state.intent_classifier = None
+
     yield
     ml_state.clear()
+    _app.state.rag_retriever = None
+    _app.state.intent_classifier = None
 
 
 app = FastAPI(
-    title="Mumtaz Bimbel - AI Service (Anomaly Detection & Learning Summary)",
+    title="Mumtaz Bimbel - AI Service (Anomaly Detection, Learning Summary & Assistant)",
     description=(
-        "Layanan AI FastAPI Mumtaz Bimbel: deteksi anomali absensi tutor (LightGBM + Guardrail) "
-        "dan ringkasan perkembangan belajar orang tua berbasis Generative AI."
+        "Layanan AI FastAPI Mumtaz Bimbel: deteksi anomali absensi tutor (LightGBM + Guardrail), "
+        "ringkasan perkembangan belajar orang tua (Gemini), serta asisten layanan berbasis "
+        "Intent Classifier dan RAG (FAISS + Gemini)."
     ),
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_cors_allow_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
 app.include_router(learning_summary_router)
+app.include_router(assistant_router)
 
 
 @app.get("/", tags=["Info"])
@@ -81,6 +108,7 @@ def root():
         "health_endpoint": "/health",
         "analyze_endpoint": "/v1/anomaly/analyze",
         "learning_summary_endpoint": "/v1/learning-summary/summarize",
+        "assistant_endpoint": "/v1/assistant/ask",
         "docs": "/docs",
     }
 
@@ -94,12 +122,19 @@ def health_check() -> HealthResponse:
     model_loaded = ml_state.get("model") is not None
     metadata = ml_state.get("metadata") or {}
     summary_settings = get_learning_summary_settings()
+    assistant_settings = get_assistant_settings()
+    assistant_ready = (
+        getattr(app.state, "rag_retriever", None) is not None
+        and getattr(app.state, "intent_classifier", None) is not None
+        and assistant_settings.is_configured
+    )
     return HealthResponse(
         status="ok" if model_loaded else "degraded",
         model_loaded=model_loaded,
         model_name=str(metadata.get("model_name", "LightGBM")),
         feature_count=len(FEATURE_NAMES),
         learning_summary_configured=summary_settings.is_configured,
+        assistant_ready=assistant_ready,
     )
 
 
