@@ -1,0 +1,79 @@
+{
+  "embedding_model": "gemini-embedding-001",
+  "embedding_dim": 768,
+  "chunk_count": 12,
+  "chunks": [
+    {
+      "chunk_id": "profil_dan_sistem_privat",
+      "title": "Profil & Sistem Privat 1-on-1",
+      "category": "layanan",
+      "content": "Bimbel Mumtaz Sampit adalah lembaga bimbingan belajar privat terpercaya di Sampit yang menggunakan sistem eksklusif 1-on-1 (1 guru 1 murid). Guru datang langsung ke rumah siswa (home-visit) sehingga anak bisa belajar lebih fokus, nyaman, dan personal tanpa orang tua perlu repot antar-jemput. Selain tatap muka di rumah, Bimbel Mumtaz juga menyediakan layanan bimbingan belajar secara online."
+    },
+    {
+      "chunk_id": "mekanisme_sesi_dan_tutor",
+      "title": "Mekanisme Belajar & Profil Tutor",
+      "category": "layanan",
+      "content": "Pembelajaran di Bimbel Mumtaz bersifat adaptif dan disesuaikan dengan karakter serta kebutuhan masing-masing anak, mulai dari membantu mengerjakan PR sekolah, penguatan pemahaman materi, persiapan masuk SD, hingga bimbingan mengaji. Tenaga pengajar Bimbel Mumtaz berpengalaman, ramah, dan sabar dalam menghadapi berbagai karakter siswa. Saat mendaftar, admin akan membantu mencocokkan jadwal serta memilihkan tutor yang sesuai dengan kebutuhan belajar anak."
+    },
+    {
+      "chunk_id": "program_jenjang",
+      "title": "Program & Jenjang Pendidikan",
+      "category": "program",
+      "content": "Bimbel Mumtaz Sampit melayani lima program les privat berdasarkan jenjang pendidikan dan kebutuhan: (1) Privat PAUD & TK untuk usia dini dan pra-sekolah, (2) Privat SD untuk kelas 1 sampai 6, (3) Privat SMP untuk kelas 7 sampai 9, (4) Privat SMA untuk kelas 10 sampai 12, serta (5) Privat Mengaji Al-Qur'an untuk semua usia."
+    },
+    {
+      "chunk_id": "materi_pembelajaran",
+      "title": "Materi & Mata Pelajaran",
+      "category": "program",
+      "content": "Materi pembelajaran yang diajarkan di Bimbel Mumtaz mencakup empat kelompok utama: (1) Pelajaran Umum sekolah jenjang SD sampai SMA seperti Matematika, IPA/IPAS, dan mata pelajaran sekolah lainnya, (2) Agama & Mengaji meliputi Iqro', Al-Qur'an, tajwid, dan hafalan surat, (3) Bahasa Asing yaitu Bahasa Inggris dan Bahasa Arab, serta (4) Baca Tulis Hitung (Calistung) khusus anak usia dini dan persiapan masuk SD."
+    },
+    {
+      "chunk_id": "aturan_kehadiran_dan_reschedule",
+      "title": "Kehadiran, Izin & Reschedule Jadwal",
+      "category": "operasional",
+      "content": "Jadwal belajar di Bimbel Mumtaz bersifat fleksibel dan menyesuaikan rutinitas harian anak di rumah. Jika anak berhalangan hadir atau orang tua perlu mengubah jadwal (reschedule), cukup berkoordinasi lebih awal dengan tutor atau admin melalui WhatsApp. Setiap pertemuan yang berlangsung dicatat secara digital oleh tutor melalui sistem absensi Bimbel Mumtaz dan divalidasi oleh admin, sehingga tagihan bulanan hanya dihitung berdasarkan jumlah kehadiran aktual anak dan dapat dipantau secara transparan melalui Portal Orang Tua."
+    },
+    {
+      "chunk_id": "durasi_dan_jam_operasional",
+      "title": "Durasi Sesi & Jam Operasional",
+      "category": "operasional",
+      "content": "Durasi belajar untuk setiap satu kali pertemuan di Bimbel Mumtaz maksimal 1 jam (60 menit), dengan jadwal yang fleksibel mengikuti waktu luang dan kenyamanan siswa. Jam operasional layanan Bimbel Mumtaz Sampit buka setiap hari Senin hingga Minggu pukul 08.00 sampai 21.00 WIB."
+    },
+    {
+      "chunk_id": "biaya_dan_sistem_pembayaran",
+      "title": "Biaya Les & Sistem Pembayaran",
+      "category": "pendaftaran_biaya",
+      "content": "Biaya les privat di Bimbel Mumtaz Sampit terjangkau dan bervariasi menyesuaikan jenjang pendidikan anak (PAUD/TK, SD, SMP, SMA, atau Mengaji). Untuk daftar harga (price list) lengkap dan terbaru, orang tua dapat menghubungi admin melalui WhatsApp. Sistem pembayaran dihitung berdasarkan jumlah kehadiran (absensi) anak dalam satu bulan, dan total tagihan dibayarkan sekaligus satu kali pada setiap awal bulan."
+    },
+    {
+      "chunk_id": "cara_pendaftaran",
+      "title": "Cara Pendaftaran Les Privat",
+      "category": "pendaftaran_biaya",
+      "content": "Untuk mendaftar les privat di Bimbel Mumtaz Sampit, orang tua dapat mengisi formulir pendaftaran online pada bagian Kontak di website https://www.mumtazbimbel.web.id/#kontak dengan melengkapi nama orang tua/wali, alamat domisili rumah di Sampit, pilihan program jenjang, dan mata pelajaran yang diinginkan. Setelah formulir dikirim atau menghubungi langsung WhatsApp admin di +62 877-4248-6612, tim admin akan segera menghubungi kembali untuk mengatur jadwal dan menentukan tutor."
+    },
+    {
+      "chunk_id": "alamat_kontak_medsos",
+      "title": "Alamat, Kontak & Media Sosial Resmi",
+      "category": "kontak",
+      "content": "Alamat resmi Bimbel Mumtaz Sampit berada di Jl. H. Ikap 1 No. 43, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321. Kontak resmi admin melalui WhatsApp di +62 877-4248-6612 (https://wa.me/6287742486612) dan email bimbelmumtaz01@gmail.com. Akun media sosial resmi tersedia di Instagram @bimbel_mumtaz_sampit dan TikTok @bimbelmumtazsampit."
+    },
+    {
+      "chunk_id": "portal_orang_tua",
+      "title": "Panduan Portal Orang Tua & Ringkasan Belajar",
+      "category": "portal",
+      "content": "Orang tua murid dapat memantau riwayat pertemuan les serta ringkasan perkembangan belajar anak secara online melalui Portal Orang Tua di https://app.mumtazbimbel.web.id/login/orang-tua dengan masuk menggunakan ID Orang Tua. Satu ID Orang Tua dapat digunakan untuk memantau lebih dari satu anak yang didaftarkan di Bimbel Mumtaz. Di dalam portal tersedia daftar kehadiran sesi, fokus latihan berikutnya untuk setiap pertemuan, serta ringkasan perkembangan belajar bulanan."
+    },
+    {
+      "chunk_id": "kendala_dan_ganti_tutor",
+      "title": "Penanganan Kendala & Permintaan Ganti Tutor",
+      "category": "operasional",
+      "content": "Apabila orang tua mengalami kendala operasional—seperti tutor datang terlambat atau berhalangan hadir, anak merasa kurang cocok dengan tutor dan ingin berkonsultasi untuk penyesuaian atau pergantian tutor, maupun menemukan selisih pada catatan kehadiran atau tagihan bulanan—orang tua dapat langsung menghubungi Admin Bimbel Mumtaz melalui WhatsApp di +62 877-4248-6612 agar segera ditindaklanjuti oleh pengelola."
+    },
+    {
+      "chunk_id": "area_layanan_dan_manfaat",
+      "title": "Area Layanan & Manfaat Belajar",
+      "category": "layanan",
+      "content": "Layanan guru datang ke rumah (home-visit) Bimbel Mumtaz mencakup wilayah Sampit, Kabupaten Kotawaringin Timur, Kalimantan Tengah, dan tersedia pula pilihan belajar online. Pendampingan privat 1-on-1 dirancang untuk membantu siswa lebih cepat memahami pelajaran sekolah (seperti Matematika dan IPAS), lebih mandiri mengerjakan PR, siap baca tulis hitung (calistung) saat masuk SD, serta lebih lancar dalam membaca Al-Qur'an dan hafalan."
+    }
+  ]
+}
