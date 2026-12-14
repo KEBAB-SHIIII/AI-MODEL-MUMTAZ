@@ -18,7 +18,7 @@ from typing import Any
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .assistant.config import get_assistant_settings, get_cors_allow_origins
@@ -31,6 +31,7 @@ from .learning_summary.config import get_learning_summary_settings
 from .learning_summary.router import router as learning_summary_router
 from .response_builder import build_analyze_response
 from .schemas import AnalyzeRequest, AnalyzeResponse, HealthResponse
+from .telegram import get_telegram_settings, notify_anomaly_if_needed
 
 # Lokasi folder artefak model ML (relatif terhadap root proyek C:\AI-MODEL-MUMTAZ)
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -123,6 +124,7 @@ def health_check() -> HealthResponse:
     metadata = ml_state.get("metadata") or {}
     summary_settings = get_learning_summary_settings()
     assistant_settings = get_assistant_settings()
+    telegram_settings = get_telegram_settings()
     assistant_ready = (
         getattr(app.state, "rag_retriever", None) is not None
         and getattr(app.state, "intent_classifier", None) is not None
@@ -135,13 +137,17 @@ def health_check() -> HealthResponse:
         feature_count=len(FEATURE_NAMES),
         learning_summary_configured=summary_settings.is_configured,
         assistant_ready=assistant_ready,
+        telegram_alerts_configured=telegram_settings.is_configured,
     )
 
 
 @app.post(
     "/v1/anomaly/analyze", response_model=AnalyzeResponse, tags=["Anomaly Detection"]
 )
-def analyze_anomaly(payload: AnalyzeRequest) -> AnalyzeResponse:
+def analyze_anomaly(
+    payload: AnalyzeRequest,
+    background_tasks: BackgroundTasks,
+) -> AnalyzeResponse:
     """
     Endpoint utama yang dipanggil oleh `HttpAnomalyDetector` di Backend Node.js
     setiap kali tutor mengirim (submit) atau merevisi absensi sesi les.
@@ -167,10 +173,16 @@ def analyze_anomaly(payload: AnalyzeRequest) -> AnalyzeResponse:
     final_validity = apply_business_guardrail(raw_prediction, features)
 
     # Tahap 5: Bangun response JSON (validity, validity_reason, findings Bahasa Indonesia)
-    return build_analyze_response(
+    result = build_analyze_response(
         target=payload.target,
         config=payload.config,
         features=features,
         helper_meta=helper_meta,
         final_validity=final_validity,
     )
+
+    # Tahap 6 (Opsional & Non-blocking): Kirim push alert ke Telegram bila sesi bermasalah
+    if result.validity in ("needs_revision", "rejected"):
+        background_tasks.add_task(notify_anomaly_if_needed, payload.target, result)
+
+    return result

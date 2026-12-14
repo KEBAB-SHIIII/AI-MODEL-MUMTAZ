@@ -142,3 +142,4 @@ class HealthResponse(BaseModel):
     feature_count: int
     learning_summary_configured: bool = False
     assistant_ready: bool = False
+    telegram_alerts_configured: bool = False
