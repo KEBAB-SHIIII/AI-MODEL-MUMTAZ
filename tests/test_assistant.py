@@ -661,3 +661,108 @@ def test_full_pipeline_rejects_10_out_of_scope_scenarios(monkeypatch):
             assert body["action_url"] is None
 
     assert generate_mock.await_count == 0
+
+
+def test_rag_attaches_whatsapp_cta_for_contact_and_wa_mentions(monkeypatch):
+    monkeypatch.setattr(intent_router, "get_assistant_settings", lambda: _dummy_settings())
+    monkeypatch.setattr(rag_client, "get_assistant_settings", lambda: _dummy_settings())
+
+    contact_chunk = [
+        RetrievedChunk(
+            chunk_id="alamat_kontak_medsos",
+            title="Alamat, Kontak & Media Sosial Resmi",
+            category="kontak",
+            content="Kontak resmi admin melalui WhatsApp di +62 877-4248-6612.",
+            score=0.78,
+        )
+    ]
+
+    async def fake_contact(model, contents, config):
+        return SimpleNamespace(
+            parsed=AssistantLLMOutput(
+                status="answered",
+                answer=(
+                    "Untuk menghubungi Admin Bimbel Mumtaz Sampit, Anda dapat mengirimkan pesan "
+                    "melalui WhatsApp di nomor +62 877-4248-6612 atau email bimbelmumtaz01@gmail.com."
+                ),
+                used_chunk_ids=["alamat_kontak_medsos"],
+            )
+        )
+
+    _mock_gemini_client(monkeypatch, fake_contact)
+    with TestClient(app) as client:
+        app.state.intent_classifier = None
+        app.state.rag_retriever = _FakeRetriever(contact_chunk)
+        resp_contact = client.post(
+            "/v1/assistant/ask",
+            json={"message": "Bagaimana cara menghubungi Admin Bimbel Mumtaz?"},
+        )
+
+    assert resp_contact.status_code == 200
+    body_contact = resp_contact.json()
+    assert body_contact["action_label"] == "Hubungi Admin via WhatsApp"
+    assert body_contact["action_url"].startswith("https://wa.me/6287742486612?text=")
+
+    # Kasus jawaban biaya yang meminta konfirmasi langsung ke admin -> tombol WA
+    fee_chunk = [
+        RetrievedChunk(
+            chunk_id="biaya_dan_sistem_pembayaran",
+            title="Biaya Les & Sistem Pembayaran",
+            category="pendaftaran_biaya",
+            content="Untuk daftar harga lengkap, hubungi admin melalui WhatsApp.",
+            score=0.75,
+        )
+    ]
+
+    async def fake_fee(model, contents, config):
+        return SimpleNamespace(
+            parsed=AssistantLLMOutput(
+                status="answered",
+                answer=(
+                    "Tagihan dibayarkan satu kali di awal bulan. Untuk daftar harga lengkap, "
+                    "silakan konfirmasikan langsung dengan admin kami ya!"
+                ),
+                used_chunk_ids=["biaya_dan_sistem_pembayaran"],
+            )
+        )
+
+    _mock_gemini_client(monkeypatch, fake_fee)
+    with TestClient(app) as client:
+        app.state.intent_classifier = None
+        app.state.rag_retriever = _FakeRetriever(fee_chunk)
+        resp_fee = client.post(
+            "/v1/assistant/ask",
+            json={"message": "Bagaimana sistem pembayaran dan biayanya?"},
+        )
+
+    assert resp_fee.status_code == 200
+    assert resp_fee.json()["action_label"] == "Hubungi Admin via WhatsApp"
+    assert resp_fee.json()["action_url"].startswith("https://wa.me/6287742486612?text=")
+
+
+def test_rag_attaches_portal_cta_from_answer_text_and_keeps_plain_info_clean():
+    portal_res = rag_client.sanitize_rag_response(
+        llm_output=AssistantLLMOutput(
+            status="answered",
+            answer="Silakan buka https://app.mumtazbimbel.web.id/login/orang-tua untuk melihat riwayat belajar.",
+            used_chunk_ids=[],
+        ),
+        retrieved_chunks=[],
+        model_used="gemini-3.5-flash-lite",
+        question="Link portal orang tua apa?",
+    )
+    assert portal_res.action_label == "Buka Portal Orang Tua"
+    assert portal_res.action_url == "https://app.mumtazbimbel.web.id/login/orang-tua"
+
+    plain_res = rag_client.sanitize_rag_response(
+        llm_output=AssistantLLMOutput(
+            status="answered",
+            answer="Bimbel Mumtaz menyediakan program Privat PAUD/TK, SD, SMP, SMA, dan Mengaji.",
+            used_chunk_ids=["program_jenjang"],
+        ),
+        retrieved_chunks=_sample_chunks(),
+        model_used="gemini-3.5-flash-lite",
+        question="Ada program apa saja?",
+    )
+    assert plain_res.action_label is None
+    assert plain_res.action_url is None

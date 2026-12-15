@@ -38,6 +38,27 @@ logger = logging.getLogger(__name__)
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _PER_MODEL_RETRY_DELAYS = (0.5,)
+_WHATSAPP_MENTION_PATTERNS = (
+    "whatsapp",
+    "wa.me/",
+    "877-4248-6612",
+    "6287742486612",
+    "087742486612",
+    "hubungi admin",
+    "menghubungi admin",
+    "konfirmasi ke admin",
+    "konfirmasi langsung",
+    "konfirmasikan langsung",
+)
+_PORTAL_URL_PATTERNS = (
+    "app.mumtazbimbel.web.id",
+    "/login/orang-tua",
+)
+_REGISTRATION_MENTION_PATTERNS = (
+    "mumtazbimbel.web.id/#kontak",
+    "#kontak",
+    "formulir pendaftaran",
+)
 
 
 class AssistantNotConfiguredError(RuntimeError):
@@ -178,8 +199,9 @@ def _resolve_cta(
     used_ids: list[str],
     intent: IntentType | None,
     question: str,
+    answer: str = "",
 ) -> tuple[str | None, str | None]:
-    """Menentukan tombol aksi (CTA) secara deterministik berdasarkan zona, chunk, dan intent."""
+    """Menentukan tombol aksi (CTA) secara deterministik berdasarkan zona, chunk, intent, dan isi jawaban."""
     if status == "out_of_scope":
         return None, None
 
@@ -191,19 +213,48 @@ def _resolve_cta(
         return "Konfirmasi ke Admin via WhatsApp", build_whatsapp_url(wa_text)
 
     used_set = set(used_ids)
-    if "portal_orang_tua" in used_set:
+    answer_lower = answer.lower()
+
+    if (
+        "portal_orang_tua" in used_set
+        or intent == "portal_orang_tua"
+        or any(pattern in answer_lower for pattern in _PORTAL_URL_PATTERNS)
+    ):
         return "Buka Portal Orang Tua", PARENT_PORTAL_URL
+
     if "kendala_dan_ganti_tutor" in used_set:
         wa_text = (
             "Halo Admin Bimbel Mumtaz Sampit, saya ingin berkonsultasi terkait kendala sesi/tutor."
         )
         return "Hubungi Admin via WhatsApp", build_whatsapp_url(wa_text)
-    if (
-        intent == "pendaftaran_biaya"
-        or "cara_pendaftaran" in used_set
-        or "biaya_dan_sistem_pembayaran" in used_set
+
+    if "alamat_kontak_medsos" in used_set:
+        wa_text = (
+            "Halo Admin Bimbel Mumtaz Sampit, saya ingin bertanya terkait: "
+            f"{question[:160]}"
+        )
+        return "Hubungi Admin via WhatsApp", build_whatsapp_url(wa_text)
+
+    if "cara_pendaftaran" in used_set or any(
+        pattern in answer_lower for pattern in _REGISTRATION_MENTION_PATTERNS
     ):
         return "Daftar Les Privat Online", REGISTRATION_FORM_URL
+
+    if "aturan_kehadiran_dan_reschedule" in used_set or any(
+        pattern in answer_lower for pattern in _WHATSAPP_MENTION_PATTERNS
+    ):
+        wa_text = (
+            "Halo Admin Bimbel Mumtaz Sampit, saya ingin bertanya terkait: "
+            f"{question[:160]}"
+        )
+        return "Hubungi Admin via WhatsApp", build_whatsapp_url(wa_text)
+
+    if intent == "pendaftaran_biaya" or "biaya_dan_sistem_pembayaran" in used_set:
+        return "Daftar Les Privat Online", REGISTRATION_FORM_URL
+
+    if "portal orang tua" in answer_lower:
+        return "Buka Portal Orang Tua", PARENT_PORTAL_URL
+
     return None, None
 
 
@@ -246,6 +297,7 @@ def sanitize_rag_response(
         used_ids=valid_used_ids,
         intent=intent,
         question=question,
+        answer=clean_answer,
     )
 
     return AssistantResponse(
