@@ -32,6 +32,7 @@ from .learning_summary.router import router as learning_summary_router
 from .response_builder import build_analyze_response
 from .schemas import AnalyzeRequest, AnalyzeResponse, HealthResponse
 from .telegram import get_telegram_settings, notify_anomaly_if_needed
+from .sentiment.router import router as sentiment_router
 
 # Lokasi folder artefak model ML (relatif terhadap root proyek C:\AI-MODEL-MUMTAZ)
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -99,6 +100,7 @@ app.add_middleware(
 
 app.include_router(learning_summary_router)
 app.include_router(assistant_router)
+app.include_router(sentiment_router)
 
 
 @app.get("/", tags=["Info"])
