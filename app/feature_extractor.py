@@ -139,20 +139,9 @@ def extract_features_and_meta(
             continue
 
         comp_dur = int(comp.duration_minutes)
-        comp_start = hhmm_to_minutes(comp.start_time, default=960)
-        comp_subjects = sorted(comp.subject_ids)
-        subj_intersect = len(set(comp_subjects) & target_subject_set) > 0
-
         same_tutor = comp.tutor_id == target.tutor_id
         same_student = comp.student_id == target.student_id
         same_date = comp.lesson_date == target.lesson_date
-        same_subj = comp_subjects == target_subjects
-        same_dur = comp_dur == dur
-        same_start = (
-            target.start_time is not None
-            and comp.start_time is not None
-            and comp_start == start_min
-        )
 
         # Fitur 11 & persiapan Fitur 13: Statistik riwayat tutor 30 hari
         if same_tutor:
@@ -166,6 +155,17 @@ def extract_features_and_meta(
         # Pengecekan duplikat & bentrok jadwal hanya berlaku pada tanggal les yang sama
         if not same_date:
             continue
+
+        comp_start = hhmm_to_minutes(comp.start_time, default=960)
+        comp_subjects = sorted(comp.subject_ids)
+        subj_intersect = not target_subject_set.isdisjoint(comp.subject_ids)
+        same_subj = comp_subjects == target_subjects
+        same_dur = comp_dur == dur
+        same_start = (
+            target.start_time is not None
+            and comp.start_time is not None
+            and comp_start == start_min
+        )
 
         # Fitur 8: Tutor, murid, dan tanggal les sama
         if same_tutor and same_student:

@@ -16,9 +16,11 @@ from fastapi.testclient import TestClient
 from google.genai import errors as genai_errors
 
 from app.assistant import intent_router, rag_client
+from app.assistant import retriever as retriever_module
 from app.assistant import router as assistant_router_module
 from app.assistant.config import AssistantSettings
 from app.assistant.intent_router import IntentClassifier
+from app.assistant.retriever import FaissRetriever
 from app.assistant.schemas import AssistantLLMOutput, RetrievedChunk
 from app.main import app
 
@@ -766,3 +768,52 @@ def test_rag_attaches_portal_cta_from_answer_text_and_keeps_plain_info_clean():
     )
     assert plain_res.action_label is None
     assert plain_res.action_url is None
+
+
+def test_faiss_retriever_caches_repeated_query_embeddings(monkeypatch):
+    embed_calls = 0
+
+    async def fake_embed_content(*, model, contents, config):
+        nonlocal embed_calls
+        embed_calls += 1
+        return SimpleNamespace(
+            embeddings=[SimpleNamespace(values=[0.1, 0.2, 0.3, 0.4])]
+        )
+
+    class _FakeAsyncClient:
+        def __init__(self):
+            self.models = SimpleNamespace(embed_content=fake_embed_content)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    class _FakeClient:
+        def __init__(self, api_key: str):
+            self.aio = _FakeAsyncClient()
+
+    monkeypatch.setattr(retriever_module.genai, "Client", _FakeClient)
+    retriever = FaissRetriever(
+        index=None,
+        chunks=[],
+        embedding_model="gemini-embedding-001",
+        embedding_dim=4,
+    )
+    settings = _dummy_settings()
+
+    first = asyncio.run(
+        retriever.embed_query("  Program les   privat apa saja? ", settings=settings)
+    )
+    second = asyncio.run(
+        retriever.embed_query("program les privat apa saja?", settings=settings)
+    )
+    first[0] = 999.0  # Pastikan mutasi caller tidak merusak cache
+    third = asyncio.run(
+        retriever.embed_query("Program les privat apa saja?", settings=settings)
+    )
+
+    assert embed_calls == 1
+    assert second == [0.1, 0.2, 0.3, 0.4]
+    assert third == [0.1, 0.2, 0.3, 0.4]

@@ -151,12 +151,13 @@ async def _generate_with_retry_and_fallback(
                     raise
                 except genai_errors.ClientError as exc:
                     status_code = getattr(exc, "code", None)
-                    if status_code == 404 and has_next_model:
+                    if status_code in (404, 429) and has_next_model:
                         last_error = exc
                         next_model = models[model_index + 1]
                         logger.warning(
-                            "Model %s tidak tersedia (code=404, scope=%s); beralih ke fallback model %s",
+                            "Model %s tidak tersedia/limit (code=%s, scope=%s); beralih ke fallback model %s",
                             model_name,
+                            status_code,
                             scope,
                             next_model,
                         )

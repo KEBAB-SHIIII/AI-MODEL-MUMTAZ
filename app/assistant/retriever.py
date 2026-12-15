@@ -1,5 +1,6 @@
 """Loader & Retriever Vector Database FAISS (`IndexFlatIP` Cosine Similarity)."""
 
+from collections import OrderedDict
 import json
 from pathlib import Path
 from typing import Any
@@ -22,11 +23,14 @@ class FaissRetriever:
         chunks: list[dict[str, Any]],
         embedding_model: str,
         embedding_dim: int,
+        cache_max_size: int = 128,
     ) -> None:
         self._index = index
         self._chunks = chunks
         self.embedding_model = embedding_model
         self.embedding_dim = embedding_dim
+        self._cache_max_size = max(0, cache_max_size)
+        self._query_cache: OrderedDict[str, tuple[float, ...]] = OrderedDict()
 
     @classmethod
     def load(
@@ -100,6 +104,11 @@ class FaissRetriever:
         if not cfg.is_configured:
             raise RuntimeError("GEMINI_API_KEY belum dikonfigurasi.")
 
+        cache_key = " ".join(query.strip().lower().split())
+        if self._cache_max_size > 0 and cache_key and cache_key in self._query_cache:
+            self._query_cache.move_to_end(cache_key)
+            return list(self._query_cache[cache_key])
+
         client = genai.Client(api_key=cfg.gemini_api_key)
         async with client.aio as async_client:
             response = await async_client.models.embed_content(
@@ -112,7 +121,14 @@ class FaissRetriever:
             )
         if not response.embeddings or not response.embeddings[0].values:
             raise RuntimeError("Respons embedding Gemini kosong.")
-        return list(response.embeddings[0].values)
+
+        vec_tuple = tuple(float(v) for v in response.embeddings[0].values)
+        if self._cache_max_size > 0 and cache_key:
+            self._query_cache[cache_key] = vec_tuple
+            self._query_cache.move_to_end(cache_key)
+            while len(self._query_cache) > self._cache_max_size:
+                self._query_cache.popitem(last=False)
+        return list(vec_tuple)
 
     async def retrieve(
         self,

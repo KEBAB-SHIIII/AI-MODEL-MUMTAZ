@@ -1,8 +1,10 @@
 FROM python:3.12-slim
 
-# Mencegah Python menulis file .pyc & memastikan log langsung tampil di stdout
+# Mencegah Python menulis file .pyc, menampilkan log langsung di stdout,
+# dan membatasi thread OpenMP (LightGBM/FAISS) untuk container vCPU kecil
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    OMP_NUM_THREADS=1
 
 WORKDIR /app
 

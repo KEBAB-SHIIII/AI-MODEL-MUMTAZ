@@ -520,3 +520,66 @@ def test_build_prompts_session_handles_null_notes():
     assert "`learning_notes` bernilai `null`" in system_prompt
     assert '"learning_notes": null' in user_prompt
     assert "Perkalian dasar 1-5" in user_prompt
+
+
+def test_automatic_fallback_model_on_429_rate_limit(monkeypatch):
+    called_models: list[str] = []
+
+    class FakeAsyncModels:
+        async def generate_content(self, *, model, contents, config):
+            called_models.append(model)
+            if model == "gemini-3.5-flash-lite":
+                raise genai_errors.ClientError(
+                    429,
+                    {
+                        "error": {
+                            "code": 429,
+                            "message": "rate limit exceeded",
+                            "status": "RESOURCE_EXHAUSTED",
+                        }
+                    },
+                )
+            return SimpleNamespace(
+                parsed={
+                    "overall_status": "good",
+                    "summary": "Latihan berikutnya difokuskan pada soal cerita perkalian.",
+                    "strengths": ["Teliti dalam berhitung"],
+                    "areas_to_improve": [],
+                    "subjects_covered": [
+                        {"subject_name": "Matematika", "highlight": "Cukup baik."}
+                    ],
+                },
+                text=None,
+            )
+
+    class FakeAsyncClient:
+        models = FakeAsyncModels()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    class FakeClient:
+        def __init__(self, api_key: str):
+            self.aio = FakeAsyncClient()
+
+    monkeypatch.setattr(learning_summary_llm_client.genai, "Client", FakeClient)
+
+    req = LearningSummaryRequest.model_validate(SESSION_PAYLOAD)
+    settings = LearningSummarySettings(
+        provider="gemini",
+        gemini_api_key="test-key",
+        model="gemini-3.5-flash-lite",
+        fallback_models=("gemini-3.6-flash",),
+        timeout_seconds=10.0,
+        temperature=0.25,
+        max_output_tokens=1536,
+        thinking_level="MINIMAL",
+    )
+
+    raw_output, model_used = asyncio.run(summarize_with_llm(req, settings=settings))
+    assert model_used == "gemini-3.6-flash"
+    assert raw_output["overall_status"] == "good"
+    assert called_models == ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
