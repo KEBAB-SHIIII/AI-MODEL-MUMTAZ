@@ -31,8 +31,9 @@ from .learning_summary.config import get_learning_summary_settings
 from .learning_summary.router import router as learning_summary_router
 from .response_builder import build_analyze_response
 from .schemas import AnalyzeRequest, AnalyzeResponse, HealthResponse
-from .telegram import get_telegram_settings, notify_anomaly_if_needed
+from .sentiment.predictor import get_sentiment_model, is_sentiment_model_ready
 from .sentiment.router import router as sentiment_router
+from .telegram import get_telegram_settings, notify_anomaly_if_needed
 
 # Lokasi folder artefak model ML (relatif terhadap root proyek C:\AI-MODEL-MUMTAZ)
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -73,10 +74,16 @@ async def lifespan(_app: FastAPI):
     except RuntimeError:
         _app.state.intent_classifier = None
 
+    try:
+        get_sentiment_model()
+    except FileNotFoundError:
+        pass
+
     yield
     ml_state.clear()
     _app.state.rag_retriever = None
     _app.state.intent_classifier = None
+    get_sentiment_model.cache_clear()
 
 
 app = FastAPI(
@@ -112,6 +119,8 @@ def root():
         "analyze_endpoint": "/v1/anomaly/analyze",
         "learning_summary_endpoint": "/v1/learning-summary/summarize",
         "assistant_endpoint": "/v1/assistant/ask",
+        "sentiment_endpoint": "/v1/sentiment/analyze",
+        "sentiment_batch_endpoint": "/v1/sentiment/analyze-batch",
         "docs": "/docs",
     }
 
@@ -139,6 +148,7 @@ def health_check() -> HealthResponse:
         feature_count=len(FEATURE_NAMES),
         learning_summary_configured=summary_settings.is_configured,
         assistant_ready=assistant_ready,
+        sentiment_ready=is_sentiment_model_ready(),
         telegram_alerts_configured=telegram_settings.is_configured,
     )
 
