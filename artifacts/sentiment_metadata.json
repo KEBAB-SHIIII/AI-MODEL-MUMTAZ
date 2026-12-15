@@ -1,0 +1,46 @@
+{
+  "model_name": "Calibrated Linear SVM",
+  "task": "Klasifikasi Sentimen Catatan Perkembangan Belajar (Positif vs Negatif)",
+  "classes": [
+    "negatif",
+    "positif"
+  ],
+  "dataset_summary": {
+    "total_rows_raw": 512,
+    "valid_rows": 507,
+    "dropped_empty_rows": 5,
+    "train_rows_dev": 367,
+    "test_rows_uji": 140,
+    "class_distribution": {
+      "negatif": 327,
+      "positif": 180
+    }
+  },
+  "benchmark_results": [
+    {
+      "Model": "Multinomial Naive Bayes",
+      "Train Time (s)": 0.144,
+      "CV Macro F1": 0.7334,
+      "Test Accuracy": 0.8214,
+      "Test Macro F1": 0.7547
+    },
+    {
+      "Model": "Logistic Regression",
+      "Train Time (s)": 0.2176,
+      "CV Macro F1": 0.8671,
+      "Test Accuracy": 0.8643,
+      "Test Macro F1": 0.8395
+    },
+    {
+      "Model": "Calibrated Linear SVM",
+      "Train Time (s)": 0.425,
+      "CV Macro F1": 0.8888,
+      "Test Accuracy": 0.8929,
+      "Test Macro F1": 0.8697
+    }
+  ],
+  "best_model_metrics": {
+    "test_accuracy": 0.8929,
+    "test_macro_f1": 0.8697
+  }
+}
