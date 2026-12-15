@@ -1,6 +1,6 @@
 # Mumtaz Bimbel — AI Service (`AI-MODEL-MUMTAZ`)
 
-Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendance & Learning Progress System** (Tim **A26-CS035** — UMKM **Bimbel Mumtaz Sampit**).
+Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendance & Learning Progress System** (Tim **A26-CS035** - UMKM **Bimbel Mumtaz Sampit**).
 
 - **Live API & Healthcheck:** https://service-mumtaz-ai.proudgrass-089840c0.indonesiacentral.azurecontainerapps.io/health
 - **Swagger UI Interaktif:** https://service-mumtaz-ai.proudgrass-089840c0.indonesiacentral.azurecontainerapps.io/docs
@@ -14,7 +14,8 @@ Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendan
 5. [Pengujian Model pada Data Uji Terpisah (Holdout Test Set)](#5-pengujian-model-pada-data-uji-terpisah-holdout-test-set)
 6. [Asisten Layanan RAG (`FAISS`), Intent Routing, & Uji Out-of-Scope](#6-asisten-layanan-rag-faiss-intent-routing--uji-out-of-scope)
 7. [Integrasi Kanal Operasional — Push Notifikasi Telegram](#7-integrasi-kanal-operasional--push-notifikasi-telegram)
-8. [Struktur Direktori & Lokasi Bukti](#8-struktur-direktori--lokasi-bukti)
+8. [Klasifikasi Sentimen Catatan Pertemuan (Model Tambahan)](#8-klasifikasi-sentimen-catatan-pertemuan-model-tambahan)
+9. [Struktur Direktori & Lokasi Bukti](#9-struktur-direktori--lokasi-bukti)
 
 ---
 
@@ -52,6 +53,7 @@ Berikut daftar sumber seluruh data, API, dan library yang digunakan pada layanan
 |  4  | Data uji catatan belajar (GenAI) | Simulasi/sintetis **tim Data Science & AI** (Tim A26-CS035)                     | Digunakan untuk perancangan prompt dan pengujian endpoint ringkasan belajar karena catatan tertulis historis sebelumnya belum tersedia di UMKM.                                                |
 |  5  | Knowledge Base operasional RAG   | Informasi resmi [`www.mumtazbimbel.web.id`](https://www.mumtazbimbel.web.id) & panduan `app.mumtazbimbel.web.id` | `12` *chunk* operasional resmi (**Zero-PII**) pada [`app/assistant/knowledge_base.json`](app/assistant/knowledge_base.json), di-index ke [`artifacts/rag_index.faiss`](artifacts/rag_index.faiss). |
 |  6  | Dataset klasifikasi intent       | Disusun oleh **tim AI** (Tim A26-CS035) pada [`dataset/intent_dataset.csv`](dataset/intent_dataset.csv) | `300` kalimat pertanyaan Bahasa Indonesia seimbang (`60` kalimat × `5` kelas intent) untuk pelatihan dan uji *router* asisten layanan.                                                       |
+| 7 | Dataset sentimen catatan pertemuan | Disusun oleh *tim AI & Data Science* (Tim A26-CS035) pada [dataset/catatan_pertemuan_labeled.csv](dataset/catatan_pertemuan_labeled.csv) | 507 baris catatan pertemuan valid hasil pembersihan dari 512 baris [dataset/catatan_pertemuan.csv](dataset/catatan_pertemuan.csv) dengan 2 kelas sentimen (`positif` = 180, `negatif` = 327) dan pembagian `dev` (367) / `uji` (140). |
 
 ### 2.2 API Eksternal (Proprietary)
 
@@ -246,7 +248,41 @@ Untuk membantu Owner/Admin Bimbel Mumtaz mengetahui anomali absensi secara *real
 
 ---
 
-## 8. Struktur Direktori & Lokasi Bukti
+## 8. Klasifikasi Sentimen Catatan Pertemuan (Model Tambahan)
+
+Sebagai model pelengkap solusi (*additional ML model*), layanan AI menyediakan endpoint klasifikasi sentimen 2 kelas (`positif` vs `negatif`) untuk mengevaluasi teks catatan perkembangan belajar murid dari tutor secara otomatis. Hasil prediksi dapat ditampilkan pada aplikasi web maupun dasbor tim Data Science sebagai indikator cepat sesi yang berjalan baik (`Progres Belajar Baik`) dan sesi yang memerlukan tindak lanjut (`Perlu Perhatian / Evaluasi`).
+
+### 8.1 Dataset, Pelabelan, & Prapemrosesan Teks
+
+1. **Pembersihan & Pelabelan Data:** Dari 512 baris mentah pada [dataset/catatan_pertemuan.csv](dataset/catatan_pertemuan.csv), 5 baris dengan `teks_catatan` kosong dihapus sehingga menyisakan **507 baris valid** pada [dataset/catatan_pertemuan_labeled.csv](dataset/catatan_pertemuan_labeled.csv).
+2. **Distribusi Kelas & Pembagian Data:**
+   - **Kelas `negatif` (Perlu Perhatian / Evaluasi):** 327 baris (64,50%), mencakup catatan dengan indikator belum paham, materi diulang, masih sering salah, kendala fokus, atau perkembangan stagnan.
+   - **Kelas `positif` (Progres Belajar Baik):** 180 baris (35,50%), mencakup catatan dengan indikator paham, bacaan/hitungan lancar, dan mampu mengerjakan latihan dengan baik.
+   - **Pembagian Data (`split`):** 367 baris latih (`dev`: 229 `negatif`, 138 `positif`) dan 140 baris uji terpisah (`uji`: 98 `negatif`, 42 `positif`).
+3. **Normalisasi Teks & Ekstraksi Fitur:** Singkatan dan salah ketik umum pada catatan lapangan tutor dinormalisasi terlebih dahulu (misalnya `blm` menjadi `belum`, `msh` menjadi `masih`, `diulg` menjadi `diulang`, `kdl` menjadi `kendala`, `fks` menjadi `fokus`), lalu diekstraksi menggunakan **TF-IDF Vectorizer** (`ngram_range=(1, 2)`, `max_features=3000`, `sublinear_tf=True`).
+
+### 8.2 Perbandingan 3 Kandidat Model Sentimen (Holdout Test n = 140)
+
+| No | Model (`TF-IDF` 1-2 gram Pipeline) | Waktu Latih | CV Macro F1 (5-Fold) | Test Accuracy | Test Macro F1 | Keputusan |
+| ----- | ----- | ----- | ----- | ----- | ----- | ----- |
+| 1 | Multinomial Naive Bayes (`alpha=0.5`) | 0,1440 dtk | 0,7334 | 82,14% | 0,7547 | Baseline probabilistik |
+| 2 | Logistic Regression (`class_weight="balanced"`) | 0,2176 dtk | 0,8671 | 86,43% | 0,8395 | Performa menengah |
+| 3 | **Calibrated Linear SVM (`cv=5`)** | **0,4250 dtk** | **0,8888** | **89,29%** | **0,8697** | **Dipilih** ([artifacts/sentiment_model.pkl](artifacts/sentiment_model.pkl)) |
+
+### 8.3 Evaluasi Model Terpilih & Endpoint REST API
+
+1. **Classification Report (`Calibrated Linear SVM` pada Test Set n = 140):**
+   - **Kelas `negatif`:** Precision **0,9109**, Recall **0,9388**, F1-Score **0,9246** (`support=98`)
+   - **Kelas `positif`:** Precision **0,8462**, Recall **0,7857**, F1-Score **0,8148** (`support=42`)
+   - **Keseluruhan:** Accuracy **89,29%**, Macro Avg F1 **0,8697**, Weighted Avg F1 **0,8917**
+2. **Endpoint Aktif (`app/sentiment/`):**
+   - `POST /v1/sentiment/analyze`: Menerima satu `teks_catatan` dan mengembalikan label `sentiment` (`positif` atau `negatif`), `label_id`, skor `confidence`, serta distribusi `probabilities`.
+   - `POST /v1/sentiment/analyze-batch`: Menerima hingga 100 catatan sekaligus (`items`) dan mengembalikan ringkasan agregat (`total`, `positif_count`, `negatif_count`) beserta hasil per item untuk kebutuhan visualisasi dasbor.
+3. **Bukti Eksperimen & Pengujian:** Notebook pelatihan dan *Confusion Matrix* tersedia di [dataset/SentimentModel.ipynb](dataset/SentimentModel.ipynb), ringkasan metrik di [artifacts/sentiment_metadata.json](artifacts/sentiment_metadata.json), serta tercakup dalam 3 unit test otomatis di [tests/test_sentiment.py](tests/test_sentiment.py).
+
+---
+
+## 9. Struktur Direktori & Lokasi Bukti
 
 ```text
 AI-MODEL-MUMTAZ/
@@ -274,6 +310,11 @@ AI-MODEL-MUMTAZ/
 │   │   ├── rag_client.py            # Client async Gemini + retry/fallback & CTA deterministik
 │   │   ├── intent_router.py         # 5-Kelas Intent Classifier router (0-token & delegasi RAG)
 │   │   └── router.py                # Endpoint POST /v1/assistant/ask
+│   ├── sentiment/
+│   │   ├── __init__.py              # Inisialisasi modul Klasifikasi Sentimen Catatan Pertemuan
+│   │   ├── schemas.py               # Skema Pydantic request/response (single & batch)
+│   │   ├── predictor.py             # Normalisasi teks & inferensi Calibrated Linear SVM
+│   │   └── router.py                # Endpoint POST /v1/sentiment/analyze & /analyze-batch
 │   └── telegram/
 │       ├── __init__.py              # Inisialisasi modul Push Notifikasi Operasional Telegram
 │       ├── config.py                # Konfigurasi TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID, & dashboard URL
@@ -284,17 +325,23 @@ AI-MODEL-MUMTAZ/
 │   ├── rag_index.faiss              # Vector DB FAISS ter-normalisasi L2 (12 chunk x 768d)
 │   ├── rag_chunks.json              # Metadata & teks asli 12 chunk selaras indeks FAISS
 │   ├── intent_model.pkl             # Pipeline terlatih TF-IDF + Calibrated Linear SVM (5 intent)
-│   └── intent_metadata.json         # Perbandingan 3 model intent, kelas, & ambang confidence
+│   ├── intent_metadata.json         # Perbandingan 3 model intent, kelas, & ambang confidence
+│   ├── sentiment_model.pkl          # Pipeline terlatih TF-IDF + Calibrated Linear SVM (2 kelas)
+│   └── sentiment_metadata.json      # Perbandingan 3 model sentimen, distribusi dataset, & metrik uji
 ├── dataset/
 │   ├── MumtazModel.ipynb            # Notebook preprocessing, benchmark 3 model anomaly, ablasi, & export
 │   ├── sessions_with_synthetic.csv  # Dataset latih & evaluasi gabungan anomaly (7.557 baris)
 │   ├── IntentModel.ipynb            # Notebook training, benchmark 3 model intent, & export
-│   └── intent_dataset.csv           # Dataset seimbang 5 kelas intent (300 baris)
+│   ├── intent_dataset.csv           # Dataset seimbang 5 kelas intent (300 baris)
+│   ├── SentimentModel.ipynb         # Notebook pelabelan, benchmark 3 model sentimen, & export
+│   ├── catatan_pertemuan.csv        # Dataset mentah catatan pertemuan (512 baris)
+│   └── catatan_pertemuan_labeled.csv# Dataset valid berlabel positif/negatif (507 baris)
 ├── tests/
 │   ├── conftest.py                  # Fixture global pytest untuk isolasi notifikasi Telegram offline
 │   ├── test_api.py                  # 8 unit test endpoint Anomaly Detection
 │   ├── test_learning_summary.py     # 11 unit test offline endpoint Generative AI Ringkasan
 │   ├── test_assistant.py            # 19 unit test offline endpoint Assistant RAG + Intent + Out-of-Scope
+│   ├── test_sentiment.py            # 3 unit test endpoint klasifikasi sentimen (single & batch)
 │   └── test_telegram.py             # 8 unit test offline push notifikasi validitas absensi Telegram
 ├── Dockerfile                       # Image Python 3.12-slim + libgomp1 (LightGBM & FAISS)
 ├── docker-compose.yml               # Orchestration container & healthcheck
