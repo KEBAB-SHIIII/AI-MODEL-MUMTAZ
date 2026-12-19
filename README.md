@@ -4,6 +4,7 @@ Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendan
 
 - **Live API & Healthcheck:** https://service-mumtaz-ai.proudgrass-089840c0.indonesiacentral.azurecontainerapps.io/health
 - **Swagger UI Interaktif:** https://service-mumtaz-ai.proudgrass-089840c0.indonesiacentral.azurecontainerapps.io/docs
+- **Drive Unduh Model AI:** https://drive.google.com/drive/folders/1E7Ibr56X2LjQ84mVbZhEjShevd8qrEgE?usp=sharing
 
 **Daftar Isi:**
 
@@ -210,9 +211,7 @@ Suite pengujian mencakup deteksi anomali, learning summary, asisten RAG dan inte
 
 ## Unduh dan Muat Model ML
 
-Tiga model ML terlatih beserta artefak pendukungnya tersedia di folder `artifacts/`. Model dapat diunduh melalui tautan Google Drive berikut.
-
-**[Unduh Model ML Mumtaz via Google Drive](https://drive.google.com/drive/folders/1E7Ibr56X2LjQ84mVbZhEjShevd8qrEgE?usp=sharing)**
+Tiga model ML terlatih beserta artefak pendukungnya tersedia di folder `artifacts/`. Model dapat diunduh melalui tautan **Drive Unduh Model AI** di bagian atas README.
 
 Unduh berkas model dari folder Google Drive tersebut, lalu ekstrak jika hasil unduhan berupa ZIP. Jika proyek diperoleh melalui clone repository atau ZIP lengkap, model dan berkas pendukungnya sudah tersedia secara lokal. Berikut daftar berkas yang diperlukan aplikasi.
 
