@@ -210,14 +210,18 @@ Suite pengujian mencakup deteksi anomali, learning summary, asisten RAG dan inte
 
 ## Unduh dan Muat Model ML
 
-Tiga model ML terlatih beserta artefak pendukungnya tersedia di folder [`artifacts/`](artifacts/). Jika proyek diperoleh melalui clone repository atau ZIP lengkap, berkas tersebut sudah tersedia secara lokal. Untuk mengunduh berkas satu per satu melalui GitHub, buka tautan model berikut lalu pilih opsi **Download raw file**.
+Tiga model ML terlatih beserta artefak pendukungnya tersedia di folder `artifacts/`. Model dapat diunduh melalui tautan Google Drive berikut.
+
+**[Unduh Model ML Mumtaz via Google Drive](https://drive.google.com/drive/folders/1E7Ibr56X2LjQ84mVbZhEjShevd8qrEgE?usp=sharing)**
+
+Unduh berkas model dari folder Google Drive tersebut, lalu ekstrak jika hasil unduhan berupa ZIP. Jika proyek diperoleh melalui clone repository atau ZIP lengkap, model dan berkas pendukungnya sudah tersedia secara lokal. Berikut daftar berkas yang diperlukan aplikasi.
 
 | Model/artefak | Berkas model | Berkas pendukung |
 | --- | --- | --- |
-| LightGBM - Deteksi Anomali Absensi | [`anomaly_model.pkl`](artifacts/anomaly_model.pkl) | [`feature_metadata.json`](artifacts/feature_metadata.json) |
-| TF-IDF + Calibrated Linear SVM - Intent Routing | [`intent_model.pkl`](artifacts/intent_model.pkl) | [`intent_metadata.json`](artifacts/intent_metadata.json) |
-| TF-IDF + Calibrated Linear SVM - Sentiment Analysis | [`sentiment_model.pkl`](artifacts/sentiment_model.pkl) | [`sentiment_metadata.json`](artifacts/sentiment_metadata.json) |
-| FAISS - Indeks pengetahuan untuk RAG | [`rag_index.faiss`](artifacts/rag_index.faiss) | [`rag_chunks.json`](artifacts/rag_chunks.json) |
+| LightGBM - Deteksi Anomali Absensi | `anomaly_model.pkl` | `feature_metadata.json` |
+| TF-IDF + Calibrated Linear SVM - Intent Routing | `intent_model.pkl` | `intent_metadata.json` |
+| TF-IDF + Calibrated Linear SVM - Sentiment Analysis | `sentiment_model.pkl` | `sentiment_metadata.json` |
+| FAISS - Indeks pengetahuan untuk RAG | `rag_index.faiss` | `rag_chunks.json` |
 
 Simpan seluruh berkas tersebut di folder `artifacts/` pada root proyek dengan nama file yang sama. Saat FastAPI dijalankan, [`app/main.py`](app/main.py) memuat model deteksi anomali, intent, sentimen, dan indeks FAISS secara otomatis. Model ML diserialisasi dengan Joblib, sedangkan indeks RAG menggunakan format FAISS.
 
