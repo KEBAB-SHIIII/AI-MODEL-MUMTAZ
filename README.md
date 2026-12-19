@@ -7,6 +7,9 @@ Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendan
 
 **Daftar Isi:**
 
+- [Setup Environment dan Cara Menjalankan Aplikasi](#setup-environment-dan-cara-menjalankan-aplikasi)
+- [Unduh dan Muat Model ML](#unduh-dan-muat-model-ml)
+
 1. [Permasalahan yang Diselesaikan Model AI](#1-permasalahan-yang-diselesaikan-model-ai)
 2. [Sumber Data, Dataset, API, dan Library](#2-sumber-data-dataset-api-dan-library)
 3. [Perbandingan Model dan Alasan Pemilihan Model Terbaik](#3-perbandingan-model-dan-alasan-pemilihan-model-terbaik)
@@ -16,6 +19,248 @@ Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendan
 7. [Integrasi Kanal Operasional — Push Notifikasi Telegram](#7-integrasi-kanal-operasional--push-notifikasi-telegram)
 8. [Klasifikasi Sentimen Catatan Pertemuan (Model Tambahan)](#8-klasifikasi-sentimen-catatan-pertemuan-model-tambahan)
 9. [Struktur Direktori & Lokasi Bukti](#9-struktur-direktori--lokasi-bukti)
+
+---
+
+## Setup Environment dan Cara Menjalankan Aplikasi
+
+Layanan AI ini dapat dijalankan secara mandiri sebagai REST API menggunakan Python atau Docker. Model yang sudah dilatih disertakan di dalam proyek sehingga aplikasi dapat langsung digunakan tanpa melakukan pelatihan ulang.
+
+### Prasyarat
+
+- Python **3.12** dan `pip` untuk menjalankan aplikasi secara lokal.
+- Git jika mengambil proyek dari GitHub. Jika menggunakan berkas ZIP, cukup ekstrak ZIP tersebut.
+- Docker dan Docker Compose V2 jika menggunakan metode container.
+- Koneksi internet untuk mengunduh dependensi dan mengakses Gemini API. Deteksi anomali absensi dan klasifikasi sentimen berjalan secara lokal tanpa koneksi ke Gemini API.
+
+### 1. Siapkan source code
+
+Clone repository melalui terminal:
+
+```bash
+git clone https://github.com/KEBAB-SHIIII/AI-MODEL-MUMTAZ.git
+cd AI-MODEL-MUMTAZ
+```
+
+Jika menggunakan berkas ZIP, ekstrak terlebih dahulu lalu buka terminal di direktori hasil ekstraksi yang memuat `README.md`, `requirements.txt`, `app/`, dan `artifacts/`. Seluruh perintah berikut dijalankan dari direktori root proyek tersebut, kecuali jika disebutkan lain.
+
+### 2. Buat virtual environment dan instal dependensi
+
+Langkah ini diperlukan jika menjalankan aplikasi tanpa Docker.
+
+**Windows (PowerShell)**
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python --version
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+Jika aktivasi virtual environment dibatasi oleh pengaturan PowerShell, gunakan interpreter virtual environment secara langsung, misalnya `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`. Saat menjalankan aplikasi atau pengujian, gunakan `.\.venv\Scripts\python.exe` sebagai pengganti perintah `python`.
+
+**Linux/macOS**
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python --version
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+Pastikan versi Python yang tampil adalah `3.12.x`. Seluruh dependensi runtime dan pengujian menggunakan versi yang telah ditentukan di [`requirements.txt`](requirements.txt). Pada Debian/Ubuntu, jika LightGBM tidak menemukan library OpenMP, instal `libgomp1` dengan `sudo apt-get install libgomp1`.
+
+### 3. Konfigurasi environment (`.env`)
+
+Salin template [`.env.example`](.env.example) menjadi `.env` jika belum ada. Langkah ini berlaku untuk cara menjalankan aplikasi melalui Python maupun Docker.
+
+**Windows (PowerShell)**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**Linux/macOS**
+
+```bash
+cp .env.example .env
+```
+
+Buka `.env` menggunakan editor teks. Berikut contoh konfigurasi minimum untuk mencoba model ML lokal dengan notifikasi eksternal dinonaktifkan. Gunakan nilai kosong untuk kredensial yang belum tersedia.
+
+```dotenv
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=
+TELEGRAM_NOTIFICATIONS_ENABLED=false
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_ADMIN_CHAT_ID=
+```
+
+Pertahankan pengaturan lain yang sudah tersedia di template. Variabel penting yang dapat dikonfigurasi adalah sebagai berikut.
+
+| Environment variable | Kegunaan | Konfigurasi |
+| --- | --- | --- |
+| `LLM_PROVIDER` | Provider Generative AI | Gunakan `gemini`. |
+| `GEMINI_API_KEY` | Autentikasi Google Gemini untuk Learning Summary dan Assistant RAG | Isi dengan API key sendiri dari [Google AI Studio](https://aistudio.google.com/). Kosongkan jika hanya menguji model lokal. |
+| `LEARNING_SUMMARY_MODEL` | Model generatif untuk ringkasan belajar | Gunakan nilai bawaan pada `.env.example`. |
+| `ASSISTANT_GENERATION_MODEL` | Model generatif untuk asisten layanan | Gunakan nilai bawaan pada `.env.example`. |
+| `ASSISTANT_EMBEDDING_MODEL` dan `ASSISTANT_EMBEDDING_DIM` | Model embedding dan dimensi vektor FAISS | Pertahankan `gemini-embedding-001` dan `768` agar sesuai dengan indeks yang disertakan. |
+| `CORS_ALLOW_ORIGINS` | Daftar origin frontend yang diizinkan untuk memanggil API | Pisahkan origin dengan koma. Alamat frontend lokal port `5173` dan `3000` telah disertakan dalam template. |
+| `TELEGRAM_NOTIFICATIONS_ENABLED` | Mengaktifkan notifikasi absensi ke Telegram | Gunakan `false` untuk pengujian lokal. |
+| `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_ADMIN_CHAT_ID` | Token bot dan tujuan notifikasi operasional | Isi dengan token bot serta ID chat/channel yang valid jika notifikasi diaktifkan. |
+| `TELEGRAM_ADMIN_DASHBOARD_URL` | Tautan tombol dashboard pada notifikasi | Sesuaikan dengan URL dashboard admin. |
+
+Untuk mengaktifkan seluruh fitur AI berbasis Gemini, masukkan API key yang valid. Untuk menguji integrasi Telegram, atur `TELEGRAM_NOTIFICATIONS_ENABLED=true` dan isi token serta ID tujuan. Fitur deteksi anomali dan sentimen tetap dapat digunakan tanpa konfigurasi kedua layanan eksternal tersebut.
+
+File `.env` dibaca secara otomatis oleh aplikasi melalui `python-dotenv`. Environment variable yang sudah didefinisikan oleh sistem operasi atau container memiliki prioritas. Simpan semua kredensial asli hanya di `.env` milik masing-masing pengguna dan sertakan `.env.example` saat mengemas proyek untuk submission. File `.env` telah dikecualikan melalui [`.gitignore`](.gitignore).
+
+### 4. Jalankan API secara lokal dengan Python
+
+Pastikan virtual environment aktif, dependensi telah terinstal, dan berkas model tersedia sesuai bagian [Unduh dan Muat Model ML](#unduh-dan-muat-model-ml). Jalankan Uvicorn dari root proyek:
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Untuk pengembangan dengan fitur reload otomatis ketika kode berubah, jalankan:
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Tunggu sampai terminal menampilkan `Application startup complete`. Server dapat dihentikan dengan menekan `Ctrl+C`.
+
+### 5. Alternatif menjalankan API dengan Docker
+
+Jika Docker sudah terpasang, aplikasi juga dapat dijalankan menggunakan [`Dockerfile`](Dockerfile) dan [`docker-compose.yml`](docker-compose.yml). Docker akan menyiapkan Python 3.12, dependensi, library OpenMP, source code, serta artefak model secara otomatis. Pengaturan `.env` dari langkah sebelumnya akan diteruskan ke container.
+
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose logs -f ai-anomaly
+```
+
+Layanan tersedia pada port `8000` setelah container selesai startup. Untuk menghentikan container, tekan `Ctrl+C` jika sedang melihat log, lalu jalankan:
+
+```bash
+docker compose down
+```
+
+Jalankan salah satu metode (Python atau Docker) pada port `8000` dalam satu waktu agar port tidak bentrok.
+
+### 6. Verifikasi API dan coba fitur
+
+Setelah server aktif, buka alamat berikut melalui browser:
+
+| Alamat | Kegunaan |
+| --- | --- |
+| [http://127.0.0.1:8000/](http://127.0.0.1:8000/) | Informasi layanan dan daftar endpoint. |
+| [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health) | Status layanan, model, dan konfigurasi integrasi. |
+| [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | Swagger UI untuk melihat skema dan mencoba request API secara interaktif. |
+| [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc) | Dokumentasi API dalam format ReDoc. |
+
+Contoh respons healthcheck ketika ketiga model lokal dan artefak FAISS tersedia, serta Gemini dan Telegram belum dikonfigurasi:
+
+```json
+{
+  "status": "ok",
+  "model_loaded": true,
+  "model_name": "LightGBM",
+  "feature_count": 19,
+  "learning_summary_configured": false,
+  "assistant_ready": false,
+  "sentiment_ready": true,
+  "telegram_alerts_configured": false
+}
+```
+
+Nilai `learning_summary_configured` dan `assistant_ready` akan bernilai `true` ketika konfigurasi Gemini dan artefak terkait siap. Healthcheck tidak mengirim request ke layanan Gemini, sehingga keberhasilan autentikasi dan generasi perlu diuji melalui endpoint masing-masing.
+
+| Metode | Endpoint | Kegunaan |
+| --- | --- | --- |
+| `POST` | `/v1/anomaly/analyze` | Validasi dan deteksi anomali absensi tutor. |
+| `POST` | `/v1/learning-summary/summarize` | Ringkasan perkembangan belajar berbasis Gemini. |
+| `POST` | `/v1/assistant/ask` | Asisten informasi menggunakan Intent Router dan RAG. |
+| `POST` | `/v1/sentiment/analyze` | Klasifikasi sentimen satu catatan pertemuan. |
+| `POST` | `/v1/sentiment/analyze-batch` | Klasifikasi sentimen beberapa catatan pertemuan. |
+
+Sebagai pengujian awal tanpa API key, buka Swagger UI, pilih `POST /v1/sentiment/analyze`, klik **Try it out**, masukkan request berikut, kemudian klik **Execute**.
+
+```json
+{
+  "teks_catatan": "Siswa sudah memahami materi dan lancar mengerjakan latihan."
+}
+```
+
+Jika berhasil, endpoint mengembalikan HTTP `200` dengan label sentimen, confidence, dan distribusi probabilitas.
+
+### 7. Jalankan pengujian otomatis
+
+Pengujian endpoint dapat dijalankan dari root proyek dengan virtual environment aktif:
+
+```bash
+python -m pytest -q
+```
+
+Suite pengujian mencakup deteksi anomali, learning summary, asisten RAG dan intent, klasifikasi sentimen, serta notifikasi Telegram. Pengujian dapat dijalankan tanpa API key Gemini dan tanpa mengirim notifikasi Telegram sungguhan.
+
+## Unduh dan Muat Model ML
+
+Tiga model ML terlatih beserta artefak pendukungnya tersedia di folder [`artifacts/`](artifacts/). Jika proyek diperoleh melalui clone repository atau ZIP lengkap, berkas tersebut sudah tersedia secara lokal. Untuk mengunduh berkas satu per satu melalui GitHub, buka tautan model berikut lalu pilih opsi **Download raw file**.
+
+| Model/artefak | Berkas model | Berkas pendukung |
+| --- | --- | --- |
+| LightGBM - Deteksi Anomali Absensi | [`anomaly_model.pkl`](artifacts/anomaly_model.pkl) | [`feature_metadata.json`](artifacts/feature_metadata.json) |
+| TF-IDF + Calibrated Linear SVM - Intent Routing | [`intent_model.pkl`](artifacts/intent_model.pkl) | [`intent_metadata.json`](artifacts/intent_metadata.json) |
+| TF-IDF + Calibrated Linear SVM - Sentiment Analysis | [`sentiment_model.pkl`](artifacts/sentiment_model.pkl) | [`sentiment_metadata.json`](artifacts/sentiment_metadata.json) |
+| FAISS - Indeks pengetahuan untuk RAG | [`rag_index.faiss`](artifacts/rag_index.faiss) | [`rag_chunks.json`](artifacts/rag_chunks.json) |
+
+Simpan seluruh berkas tersebut di folder `artifacts/` pada root proyek dengan nama file yang sama. Saat FastAPI dijalankan, [`app/main.py`](app/main.py) memuat model deteksi anomali, intent, sentimen, dan indeks FAISS secara otomatis. Model ML diserialisasi dengan Joblib, sedangkan indeks RAG menggunakan format FAISS.
+
+Jika ingin memuat artefak secara manual untuk eksperimen Python, gunakan kode berikut dari root proyek setelah seluruh dependensi terinstal:
+
+```python
+from pathlib import Path
+
+import faiss
+import joblib
+
+artifacts = Path("artifacts")
+
+anomaly_model = joblib.load(artifacts / "anomaly_model.pkl")
+intent_model = joblib.load(artifacts / "intent_model.pkl")
+sentiment_model = joblib.load(artifacts / "sentiment_model.pkl")
+rag_index = faiss.read_index(str(artifacts / "rag_index.faiss"))
+
+print("Model ML berhasil dimuat.")
+print("Jumlah vektor FAISS:", rag_index.ntotal)
+```
+
+Gunakan hanya berkas model yang berasal dari sumber tepercaya karena format Joblib/Pickle dapat mengeksekusi kode ketika dimuat. Model generatif dan embedding Google Gemini diakses melalui API menggunakan `GEMINI_API_KEY`, sehingga tidak memerlukan unduhan bobot model ke komputer lokal.
+
+### Opsional: Pelatihan ulang model dan pembangunan indeks RAG
+
+Kode training, evaluasi, dan dataset tersedia di [`dataset/`](dataset/). Untuk mereproduksi eksperimen, gunakan notebook berikut di Google Colab dengan dataset pendamping berada di direktori kerja notebook:
+
+| Notebook | Dataset input |
+| --- | --- |
+| [`MumtazModel.ipynb`](dataset/MumtazModel.ipynb) | [`sessions_with_synthetic.csv`](dataset/sessions_with_synthetic.csv) |
+| [`IntentModel.ipynb`](dataset/IntentModel.ipynb) | [`intent_dataset.csv`](dataset/intent_dataset.csv) |
+| [`SentimentModel.ipynb`](dataset/SentimentModel.ipynb) | [`catatan_pertemuan.csv`](dataset/catatan_pertemuan.csv) |
+
+Selain dependensi runtime, eksperimen notebook menggunakan `xgboost`, `matplotlib`, dan `seaborn`. Jalankan cell notebook secara berurutan mulai dari instalasi dependensi, preprocessing, evaluasi, hingga ekspor model. Gunakan model dan metadata hasil ekspor yang kompatibel dengan versi dependensi pada `requirements.txt` jika ingin mengganti artefak yang digunakan aplikasi.
+
+Indeks RAG bawaan dapat digunakan langsung. Jika knowledge base [`app/assistant/knowledge_base.json`](app/assistant/knowledge_base.json) diperbarui, pastikan `.env` memuat API key Gemini yang valid lalu buat ulang indeks dari root proyek dengan perintah berikut:
+
+```bash
+python -m app.assistant.build_index
+```
+
+Perintah tersebut menghasilkan kembali `artifacts/rag_index.faiss` dan `artifacts/rag_chunks.json`. Restart aplikasi agar artefak baru dimuat saat startup berikutnya.
 
 ---
 
