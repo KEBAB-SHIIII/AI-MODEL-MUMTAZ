@@ -5,6 +5,7 @@ Layanan REST API AI berbasis **FastAPI** untuk proyek Capstone **Mumtaz Attendan
 - **Live API & Healthcheck:** https://service-mumtaz-ai.proudgrass-089840c0.indonesiacentral.azurecontainerapps.io/health
 - **Swagger UI Interaktif:** https://service-mumtaz-ai.proudgrass-089840c0.indonesiacentral.azurecontainerapps.io/docs
 - **Drive Unduh Model AI:** https://drive.google.com/drive/folders/1E7Ibr56X2LjQ84mVbZhEjShevd8qrEgE?usp=sharing
+- **[Setup Environment dan Cara Menjalankan Aplikasi](#setup-environment-dan-cara-menjalankan-aplikasi)**
 
 **Daftar Isi:**
 
